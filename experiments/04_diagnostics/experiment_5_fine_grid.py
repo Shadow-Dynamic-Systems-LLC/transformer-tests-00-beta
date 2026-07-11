@@ -20,20 +20,41 @@ def uniform_symmetric_quantize(x, bits=8):
     x_dq = x_q.astype(np.float32) * scale
     return x_dq
 
-def calculate_mse_single_channel(x, w_column, a_global, b_j, alpha):
-    """Calculate MSE for a single output channel with given alpha"""
+def quantize_on_grid(x, grid_scale, bits=8):
+    """Quantize on a FIXED grid (shared across channels), with clipping."""
+    qmax = 2**(bits - 1) - 1
+    x_q = np.round(x / grid_scale).clip(-qmax, qmax).astype(np.int32)
+    return x_q.astype(np.float32) * grid_scale
+
+def calculate_mse_single_channel(x, w_column, a_global, b_j, alpha, w_global_max):
+    """Calculate MSE for a single output channel with given alpha.
+
+    Mirrors the corrected Rust calibration objective: activations are
+    quantized on their own (unscaled) grid; the scaled weight column
+    W_j * s is quantized on a grid SHARED across all channels (derived
+    from the global weight max), so alpha genuinely trades resolution
+    against clipping. The product is divided back by s so it estimates
+    the unscaled ground truth.
+
+    NOTE: A previous version quantized the scaled column on its own max
+    grid and never divided the product back by s — the error term was
+    then proportional to |1 - s|, which made alpha=0 win for every
+    channel. The "alpha=0 is a true optimum" conclusion drawn from that
+    version is an artifact and must be re-evaluated.
+    """
     scale_j = (a_global / b_j) ** alpha
+    qmax = 2**(8 - 1) - 1  # 8-bit: 127
 
     # Scale weight column
     w_scaled = w_column * scale_j
 
-    # Quantize (x stays same, only w_scaled changes per channel)
+    # Quantize: x on its own grid, w on the shared (global-weight-max) grid
     x_q = uniform_symmetric_quantize(x)
-    w_q_column = uniform_symmetric_quantize(w_scaled.reshape(-1, 1)).flatten()
+    w_q_column = quantize_on_grid(w_scaled, max(w_global_max, 1e-8) / qmax)
 
-    # Compute output for this channel
+    # Compute output for this channel and undo the pre-scaling
     original = x @ w_column
-    quantized = x_q @ w_q_column
+    quantized = (x_q @ w_q_column) / scale_j
 
     # MSE
     mse = np.mean((original - quantized) ** 2)
@@ -101,7 +122,9 @@ def main():
         # Test each alpha
         mse_values = []
         for alpha in fine_alphas:
-            mse = calculate_mse_single_channel(x, w_column, a_global, b_j, alpha)
+            mse = calculate_mse_single_channel(
+                x, w_column, a_global, b_j, alpha, np.abs(w).max()
+            )
             mse_values.append(mse)
 
         # Find best

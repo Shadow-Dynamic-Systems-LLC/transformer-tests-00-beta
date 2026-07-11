@@ -33,6 +33,7 @@ fn make_test_block(layer_type: LayerType) -> Gemma4Block {
         top_k_experts,
         sliding_window,
         rms_norm_eps,
+        rope_theta: 10000.0,
         layer_types: vec![layer_type],
         vocab_size: 256,
         tie_word_embeddings: true,

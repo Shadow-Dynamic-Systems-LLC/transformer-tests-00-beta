@@ -4,6 +4,40 @@ Current blockers preventing ternary model inference from working.
 
 ---
 
+## CRITICAL: Prior Vector-Alpha Results Invalidated (2026-07-11)
+
+A code review found that every MSE objective used in the vector-alpha
+experiments compared a **scaled** quantized product against the **unscaled**
+ground truth (or, in later scripts, used per-channel max grids that cancel
+the scale exactly). The scaled-vs-unscaled variants make the error term
+proportional to |1 − s|, which is minimized at s = 1 — i.e. **α = 0 wins
+mechanically, regardless of the data**. This contaminates:
+
+- The "99.97% of channels optimal at α=0" GPT-2 finding (experiments/03)
+- The "α=0 is a true optimum" fine-grid conclusion (experiments/04)
+- The 57–97% vector-vs-scalar improvement numbers (experiments/01–05)
+- `docs/FINAL_ALPHA_REPORT.md` and the preprint's quantitative claims
+
+**Fixed on 2026-07-11** (objectives corrected in `src/calibration.rs`,
+`src/layers.rs`, and the Python scripts in experiments/03/04/05/07; the
+corrected scheme quantizes activations on their own grid, scaled weights on
+one grid shared across output channels, and divides the product back by s).
+Nine additional correctness bugs were fixed in the same pass (per-axis
+quantization, missing dequantization in `QuantizedLinear::forward`, ternary
+bitplane row misalignment for `in_features % 8 != 0`, Gemma4 GQA head
+mapping / missing RoPE / sliding-window off-by-one, KV-cache per-token
+scale collapse, YaRN placeholder, BitNet decode edge cases).
+
+**Outstanding**: experiments 01–05 and 07 must be re-run with the corrected
+objectives, prior CSV results and report claims re-derived or withdrawn.
+The standalone Rust experiment files (`experiments/01_vector_alpha/*.rs`,
+`experiments/02_dimensionality/*.rs`) additionally mix per-in-channel
+activation scaling with per-out-channel weight scaling (product not
+preserved) and need a design decision, not just a patch. Gemma4 remains
+scaffolding (no end-to-end model wiring; router scales loaded but unused).
+
+---
+
 ## RESOLVED: Pre-trained BitNet B1.58 Inference — Working
 
 **Status**: RESOLVED (2026-04-15)

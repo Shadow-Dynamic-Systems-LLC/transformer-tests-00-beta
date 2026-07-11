@@ -66,14 +66,21 @@ def compute_mse(
     scales: np.ndarray,
     bits: int = 8,
 ) -> float:
-    """Compute MSE after quantizing scaled activations and weights."""
+    """Compute MSE after quantizing activations and per-channel-scaled weights.
+
+    Activations are quantized on their own grid; the scaled weights W * s
+    share one quantization grid across output channels; the product is
+    divided back by s per channel so it estimates the unscaled X @ W.
+    (A previous version compared the scaled product directly against the
+    unscaled ground truth, biasing every sweep toward s ≈ 1, i.e. α=0.)
+    """
     ground_truth = activations @ weights
-    w_scaled = weights * scales
-    s_mean = np.exp(np.mean(np.log(np.maximum(scales, 1e-10))))
-    x_scaled = activations / s_mean
-    x_q, _ = quantize_symmetric(x_scaled, bits)
+    scales_safe = np.maximum(scales, 1e-10)
+    w_scaled = weights * scales_safe
+    x_q, _ = quantize_symmetric(activations, bits)
     w_q, _ = quantize_symmetric(w_scaled, bits)
-    return float(np.mean((ground_truth - x_q @ w_q) ** 2))
+    output_q = (x_q @ w_q) / scales_safe[np.newaxis, :]
+    return float(np.mean((ground_truth - output_q) ** 2))
 
 
 # =============================================================================

@@ -111,11 +111,12 @@ pub fn compute_channel_statistics(
         })
         .collect();
 
-    // Compute A/B ratio per channel
+    // Compute A/B ratio per channel (epsilon guards all-zero weight columns
+    // from producing inf/NaN statistics)
     let ab_ratio: Array1<f32> = a_max
         .iter()
         .zip(b_max.iter())
-        .map(|(&a, &b)| a / b)
+        .map(|(&a, &b)| a / b.max(1e-8))
         .collect();
 
     // Compute statistics
@@ -173,9 +174,23 @@ pub fn find_ab_outliers(ab_ratios: &Array1<f32>, threshold: f32) -> Vec<usize> {
 
 /// Grid search to find optimal alpha for a single output channel
 ///
+/// Simulates the quantization scheme used by `QuantizedLinear::forward`:
+/// activations are quantized with a grid derived from their own (unscaled)
+/// maximum, while the scaled weight column `W_j * s` is quantized on a grid
+/// SHARED across all output channels (approximated here by the unscaled
+/// global weight maximum). The per-channel scale then genuinely trades
+/// resolution against clipping — with per-channel max-derived grids the
+/// scale would cancel exactly and every alpha would score identically.
+///
+/// The reconstruction divides the scaled product back by `s`
+/// ((X)(W·s)/s = XW), so the objective measures pure quantization error.
+/// (A previous version multiplied by `s` instead, which biased every
+/// channel toward α=0.)
+///
 /// # Arguments
 /// * `activations` - All input activations [batch, in_features]
 /// * `weights_col` - Weight column for this output channel [in_features]
+/// * `w_global_max` - max|W| over the FULL weight matrix (shared quant grid)
 /// * `candidates` - Alpha values to test
 ///
 /// # Returns
@@ -183,6 +198,7 @@ pub fn find_ab_outliers(ab_ratios: &Array1<f32>, threshold: f32) -> Vec<usize> {
 fn grid_search_alpha_for_channel(
     activations: &Array2<f32>,
     weights_col: ArrayView1<f32>,
+    w_global_max: f32,
     candidates: &[f32],
 ) -> f32 {
     // A = global max|X|
@@ -190,9 +206,15 @@ fn grid_search_alpha_for_channel(
     // B_j = max|W[:,j]|
     let b_j = weights_col.iter().map(|&w| w.abs()).fold(0.0f32, f32::max);
 
-    if a_j < 1e-8 || b_j < 1e-8 {
+    if a_j < 1e-8 || b_j < 1e-8 || w_global_max < 1e-8 {
         return 0.0;
     }
+
+    let q_max = 127.0;
+    // Fixed quantization grids: activations from their own max, weights from
+    // the shared (unscaled) global weight max.
+    let s_x = a_j / q_max;
+    let s_w = w_global_max / q_max;
 
     let mut best_alpha = 0.0;
     let mut best_mse = f32::INFINITY;
@@ -207,21 +229,19 @@ fn grid_search_alpha_for_channel(
 
         for x_val in activations.iter() {
             for &w_val in weights_col.iter() {
-                let x_scaled = x_val / scale;
                 let w_scaled = w_val * scale;
 
-                // Quantize to 8-bit
-                let q_max = 127.0;
-                let x_q = (x_scaled / a_j * q_max).round().clamp(-q_max, q_max);
-                let w_q = (w_scaled / b_j * q_max).round().clamp(-q_max, q_max);
+                // Quantize to 8-bit on the fixed grids (weights may clip
+                // when the scaled column exceeds the shared grid)
+                let x_q = (x_val / s_x).round().clamp(-q_max, q_max);
+                let w_q = (w_scaled / s_w).round().clamp(-q_max, q_max);
 
-                // Dequantize
-                let x_dq = x_q * a_j / q_max;
-                let w_dq = w_q * b_j / q_max;
+                // Dequantize and undo the per-channel pre-scaling
+                let x_dq = x_q * s_x;
+                let w_dq = w_q * s_w;
 
-                // Compute product error
                 let original = x_val * w_val;
-                let quantized = x_dq * w_dq * scale;
+                let quantized = x_dq * w_dq / scale;
                 let error = original - quantized;
                 mse += error * error;
                 count += 1;
@@ -292,11 +312,13 @@ pub fn calibrate_projection(
             let outlier_count = outliers.len();
 
             // Grid search for outliers
+            let w_global_max = weights.iter().map(|&w| w.abs()).fold(0.0f32, f32::max);
             let candidates = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
             for idx in outliers {
                 alpha[idx] = grid_search_alpha_for_channel(
                     activations,
                     weights.column(idx),
+                    w_global_max,
                     &candidates,
                 );
             }
@@ -306,6 +328,7 @@ pub fn calibrate_projection(
 
         CalibrationStrategy::Accurate => {
             // Grid search all channels
+            let w_global_max = weights.iter().map(|&w| w.abs()).fold(0.0f32, f32::max);
             let candidates = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
             let alpha = Array1::from_vec(
                 (0..weights.ncols())
@@ -313,6 +336,7 @@ pub fn calibrate_projection(
                         grid_search_alpha_for_channel(
                             activations,
                             weights.column(j),
+                            w_global_max,
                             &candidates,
                         )
                     })

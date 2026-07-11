@@ -253,58 +253,25 @@ def compute_quantization_mse(
     # Ground truth (full precision)
     ground_truth = activations @ weights
 
-    # Apply scaling: X' = X / s, W' = W * s
-    # scales has shape [out_features], broadcast appropriately
-    x_scaled = activations / scales  # [batch, in_features] / [out_features] -> broadcast along batch
-    w_scaled = weights * scales  # [in_features, out_features] * [out_features]
+    # Corrected objective (mirrors the fixed Rust calibration):
+    # activations quantized once on their own grid; the scaled weight matrix
+    # W' = W * s quantized on ONE shared grid across all output channels
+    # (per-channel s then redistributes the shared grid's resolution); the
+    # product is divided back by s per channel so it estimates X @ W.
+    #
+    # NOTE: a previous version quantized X/s and each W_j*s on their own
+    # max-derived grids, which cancels s exactly — every alpha scored the
+    # same up to rounding noise, so its per-channel results were meaningless.
+    scales_safe = np.maximum(scales, 1e-10)
+    w_scaled = weights * scales_safe  # [in_features, out_features]
 
-    # Wait - this broadcast is wrong. Let me fix it.
-    # For per-channel scaling, we scale the OUTPUT channels.
-    # But activations have shape [batch, in_features], not [batch, out_features]
-    # The correct approach: scale the weight columns and keep activations as-is for global scaling
-    # OR: compute per-output-channel scaling on the product
+    x_q, _ = uniform_symmetric_quantize(activations, bits)
+    w_q, _ = uniform_symmetric_quantize(w_scaled, bits)
 
-    # Actually, looking at the formulation more carefully:
-    # We want: Y = XW ≈ X'W' where X' = X/s and W' = W*s
-    # But s is per OUTPUT channel (axis=1 of W)
-    # So: X'[:,j] = X / s[j] won't work because X has in_features, not out_features
+    output_q = (x_q @ w_q) / scales_safe[np.newaxis, :]
 
-    # The correct formulation for per-output-channel scaling:
-    # Y[:,j] = sum_i X[:,i] * W[i,j]
-    # Y'[:,j] = sum_i (X[:,i]/s[j]) * (W[i,j]*s[j]) = sum_i X[:,i] * W[i,j] = Y[:,j]
-    # So we divide activations by s[j] BEFORE computing output j
-
-    # Simpler approach: compute per-channel and aggregate
-    batch_size, in_features = activations.shape
-    _, out_features = weights.shape
-
-    total_mse = 0.0
-    x_max_scaled = 0.0
-    w_max_scaled = 0.0
-
-    for j in range(out_features):
-        s = scales[j]
-        # Scale activations and this weight column
-        x_s = activations / s  # [batch, in_features]
-        w_s = weights[:, j] * s  # [in_features]
-
-        # Quantize
-        x_q, _ = uniform_symmetric_quantize(x_s, bits)
-        w_q, _ = uniform_symmetric_quantize(w_s, bits)
-
-        # Compute output for this channel
-        output_q = x_q @ w_q  # [batch]
-
-        # MSE for this channel
-        channel_mse = np.mean((ground_truth[:, j] - output_q) ** 2)
-        total_mse += channel_mse
-
-        # Track range balance
-        x_max_scaled = max(x_max_scaled, np.abs(x_s).max())
-        w_max_scaled = max(w_max_scaled, np.abs(w_s).max())
-
-    mse = total_mse / out_features
-    range_balance = x_max_scaled / max(w_max_scaled, 1e-10)
+    mse = float(np.mean((ground_truth - output_q) ** 2))
+    range_balance = np.abs(activations).max() / max(np.abs(w_scaled).max(), 1e-10)
 
     return mse, range_balance
 
@@ -316,34 +283,32 @@ def compute_quantization_mse_vectorized(
     bits: int = 8,
 ) -> Tuple[float, float]:
     """
-    Vectorized MSE computation (faster but approximate).
+    Vectorized MSE computation.
 
-    Uses global quantization after scaling rather than per-channel.
-    This is faster for sweeps and gives comparable relative rankings.
+    Same corrected objective as `compute_quantization_mse`: activations on
+    their own grid, scaled weights on one shared grid, product divided back
+    by the per-channel scales. (A previous version compared x_q @ w_q
+    directly against the unscaled ground truth without undoing the
+    per-channel scaling, which biased the sweep toward s ≈ 1, i.e. α=0.)
     """
     # Ground truth
     ground_truth = activations @ weights
 
-    # Scale weights per-channel
-    w_scaled = weights * scales  # [in_features, out_features]
-
-    # For activations, we need to handle per-output-channel scaling
-    # Approximate: use geometric mean of scales for activation scaling
-    s_mean = np.exp(np.mean(np.log(np.maximum(scales, 1e-10))))
-    x_scaled = activations / s_mean
+    scales_safe = np.maximum(scales, 1e-10)
+    w_scaled = weights * scales_safe  # [in_features, out_features]
 
     # Quantize
-    x_q, _ = uniform_symmetric_quantize(x_scaled, bits)
+    x_q, _ = uniform_symmetric_quantize(activations, bits)
     w_q, _ = uniform_symmetric_quantize(w_scaled, bits)
 
-    # Compute output
-    output_q = x_q @ w_q
+    # Compute output and undo the per-channel pre-scaling
+    output_q = (x_q @ w_q) / scales_safe[np.newaxis, :]
 
     # MSE
-    mse = np.mean((ground_truth - output_q) ** 2)
+    mse = float(np.mean((ground_truth - output_q) ** 2))
 
     # Range balance
-    range_balance = np.abs(x_scaled).max() / max(np.abs(w_scaled).max(), 1e-10)
+    range_balance = np.abs(activations).max() / max(np.abs(w_scaled).max(), 1e-10)
 
     return mse, range_balance
 

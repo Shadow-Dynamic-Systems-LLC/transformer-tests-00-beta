@@ -101,24 +101,26 @@ pub fn uniform_symmetric_quantize(
 
             let scales: Vec<f32> = max_abs.iter().map(|&m| m / qmax_f32).collect();
 
-            // Quantize with per-axis scales
+            // Quantize with per-axis scales.
+            // Reducing along axis 0 yields one scale per COLUMN; reducing
+            // along axis 1 yields one scale per ROW. Apply accordingly.
             let quantized = if ax == 0 {
-                // Per-row scaling
+                // Per-column scaling (axis 0 was reduced)
                 let mut result = Array2::zeros(x.dim());
-                for (i, mut row) in result.axis_iter_mut(Axis(0)).enumerate() {
-                    let scale = scales[i];
-                    for (j, elem) in row.iter_mut().enumerate() {
+                for (j, mut col) in result.axis_iter_mut(Axis(1)).enumerate() {
+                    let scale = scales[j];
+                    for (i, elem) in col.iter_mut().enumerate() {
                         let scaled = (x[[i, j]] / scale).round();
                         *elem = scaled.clamp(-qmax_f32, qmax_f32) as i32;
                     }
                 }
                 result
             } else {
-                // Per-column scaling (axis == 1)
+                // Per-row scaling (axis 1 was reduced)
                 let mut result = Array2::zeros(x.dim());
-                for (j, mut col) in result.axis_iter_mut(Axis(1)).enumerate() {
-                    let scale = scales[j];
-                    for (i, elem) in col.iter_mut().enumerate() {
+                for (i, mut row) in result.axis_iter_mut(Axis(0)).enumerate() {
+                    let scale = scales[i];
+                    for (j, elem) in row.iter_mut().enumerate() {
                         let scaled = (x[[i, j]] / scale).round();
                         *elem = scaled.clamp(-qmax_f32, qmax_f32) as i32;
                     }
@@ -158,19 +160,21 @@ pub fn dequantize(result: &QuantizationResult, axis: Option<usize>) -> Array2<f3
 
             let mut reconstructed = Array2::zeros(result.quantized.dim());
 
+            // Scale layout must mirror `uniform_symmetric_quantize`:
+            // axis 0 reduced → per-column scales; axis 1 reduced → per-row scales.
             if ax == 0 {
-                // Per-row dequantization
-                for (i, mut row) in reconstructed.axis_iter_mut(Axis(0)).enumerate() {
-                    let scale = result.scale[i];
-                    for (j, elem) in row.iter_mut().enumerate() {
+                // Per-column dequantization (axis 0 was reduced)
+                for (j, mut col) in reconstructed.axis_iter_mut(Axis(1)).enumerate() {
+                    let scale = result.scale[j];
+                    for (i, elem) in col.iter_mut().enumerate() {
                         *elem = result.quantized[[i, j]] as f32 * scale;
                     }
                 }
             } else {
-                // Per-column dequantization
-                for (j, mut col) in reconstructed.axis_iter_mut(Axis(1)).enumerate() {
-                    let scale = result.scale[j];
-                    for (i, elem) in col.iter_mut().enumerate() {
+                // Per-row dequantization (axis 1 was reduced)
+                for (i, mut row) in reconstructed.axis_iter_mut(Axis(0)).enumerate() {
+                    let scale = result.scale[i];
+                    for (j, elem) in row.iter_mut().enumerate() {
                         *elem = result.quantized[[i, j]] as f32 * scale;
                     }
                 }
@@ -270,11 +274,57 @@ mod tests {
         let result = uniform_symmetric_quantize(&x, 8, Some(1), 1e-8);
         let reconstructed = dequantize(&result, Some(1));
 
-        // Check reconstruction quality
+        // Axis 1 reduced → per-row scales; error bound uses the row's scale
         for i in 0..2 {
             for j in 0..2 {
                 let error = (x[[i, j]] - reconstructed[[i, j]]).abs();
-                assert!(error <= result.scale[j] / 2.0 + 1e-5);
+                assert!(error <= result.scale[i] / 2.0 + 1e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn test_per_axis_quantization_non_square_axis_0() {
+        // 3x2: axis 0 reduced → 2 per-column scales
+        let x = array![[1.0, 100.0], [2.0, 3.0], [0.5, 50.0]];
+        let result = uniform_symmetric_quantize(&x, 8, Some(0), 1e-8);
+        assert_eq!(result.scale.len(), 2);
+
+        let reconstructed = dequantize(&result, Some(0));
+        for i in 0..3 {
+            for j in 0..2 {
+                let error = (x[[i, j]] - reconstructed[[i, j]]).abs();
+                assert!(
+                    error <= result.scale[j] / 2.0 + 1e-5,
+                    "element ({}, {}): {} vs {}",
+                    i,
+                    j,
+                    x[[i, j]],
+                    reconstructed[[i, j]]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_per_axis_quantization_non_square_axis_1() {
+        // 2x3: axis 1 reduced → 2 per-row scales
+        let x = array![[1.0, 2.0, 3.0], [10.0, 200.0, 30.0]];
+        let result = uniform_symmetric_quantize(&x, 8, Some(1), 1e-8);
+        assert_eq!(result.scale.len(), 2);
+
+        let reconstructed = dequantize(&result, Some(1));
+        for i in 0..2 {
+            for j in 0..3 {
+                let error = (x[[i, j]] - reconstructed[[i, j]]).abs();
+                assert!(
+                    error <= result.scale[i] / 2.0 + 1e-5,
+                    "element ({}, {}): {} vs {}",
+                    i,
+                    j,
+                    x[[i, j]],
+                    reconstructed[[i, j]]
+                );
             }
         }
     }

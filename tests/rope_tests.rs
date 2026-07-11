@@ -358,6 +358,55 @@ fn test_rope_yarn_scaling() {
     assert!(cache.inv_freq().len() > 0);
 }
 
+/// YARN must interpolate frequencies (NTK-by-parts), not just divide positions
+#[test]
+fn test_rope_yarn_frequency_interpolation() {
+    let factor = 4.0;
+    let base = RoPEConfig {
+        theta: 10000.0,
+        dim: 64,
+        max_seq_len: 128,
+        scaling: None,
+    };
+    let yarn = RoPEConfig {
+        scaling: Some(RoPEScaling::Yarn {
+            factor,
+            original_max_len: 2048,
+        }),
+        ..base.clone()
+    };
+
+    let base_cache = RoPECache::new(&base);
+    let yarn_cache = RoPECache::new(&yarn);
+
+    let base_freq = base_cache.inv_freq();
+    let yarn_freq = yarn_cache.inv_freq();
+
+    // Highest-frequency dim (i=0) rotates many times within the original
+    // context → extrapolated, i.e. unchanged
+    assert!(
+        (yarn_freq[0] - base_freq[0]).abs() / base_freq[0] < 1e-5,
+        "high-frequency dims must be unchanged (got {} vs {})",
+        yarn_freq[0],
+        base_freq[0]
+    );
+
+    // Lowest-frequency dim (last) rotates less than once → fully
+    // interpolated, i.e. divided by the factor
+    let last = base_freq.len() - 1;
+    assert!(
+        (yarn_freq[last] - base_freq[last] / factor).abs() / (base_freq[last] / factor) < 1e-5,
+        "low-frequency dims must be divided by factor (got {} vs {})",
+        yarn_freq[last],
+        base_freq[last] / factor
+    );
+
+    // Attention temperature scales cos/sin: cos(0) entry should equal
+    // 0.1*ln(factor) + 1 instead of exactly 1
+    let expected_mscale = 0.1 * factor.ln() + 1.0;
+    assert!((yarn_cache.cos_cached()[[0, 0]] - expected_mscale).abs() < 1e-5);
+}
+
 // ============================================================================
 // Test 1.9: Edge cases
 // ============================================================================

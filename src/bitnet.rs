@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ndarray::{Array1, Array2, Array4};
 use serde_json::Value;
@@ -373,16 +374,33 @@ pub struct BitNetBlock {
     down_proj: Array2<f32>,
     ffn_sub_norm: RMSNorm,
 
-    // RoPE
-    rope_cache: RoPECache,
+    // RoPE (shared across layers — the cos/sin table is identical for
+    // every block, so building one per layer wastes memory)
+    rope_cache: Arc<RoPECache>,
 }
 
 impl BitNetBlock {
-    /// Construct from loaded weights and config.
+    /// Construct from loaded weights and config, building a private RoPE cache.
+    ///
+    /// When constructing many blocks, prefer [`Self::from_weights_shared_rope`]
+    /// with a single shared cache.
     pub fn from_weights(weights: BitNetLayerWeights, cfg: &BitNetConfig) -> Self {
+        let rope_cache = Arc::new(RoPECache::new(&Self::rope_config(cfg)));
+        Self::from_weights_shared_rope(weights, cfg, rope_cache)
+    }
+
+    /// RoPE configuration for a BitNet model config.
+    pub fn rope_config(cfg: &BitNetConfig) -> RoPEConfig {
+        RoPEConfig::new(cfg.rope_theta, cfg.head_dim, cfg.max_position_embeddings)
+    }
+
+    /// Construct from loaded weights and config, sharing a RoPE cache.
+    pub fn from_weights_shared_rope(
+        weights: BitNetLayerWeights,
+        cfg: &BitNetConfig,
+        rope_cache: Arc<RoPECache>,
+    ) -> Self {
         let eps = cfg.rms_norm_eps;
-        let rope_cfg = RoPEConfig::new(cfg.rope_theta, cfg.head_dim, cfg.max_position_embeddings);
-        let rope_cache = RoPECache::new(&rope_cfg);
 
         Self {
             layer_idx: weights.layer_idx,
@@ -552,8 +570,9 @@ impl BitNetBlock {
             let attn_out = causal_sdpa(&q3, &k3e, &v3e, self.head_dim);
             flatten_heads(&attn_out, seq_len, self.n_heads * self.head_dim)
         } else {
-            // Decode: single new token (seq_len == 1)
-            debug_assert_eq!(seq_len, 1, "decode path expects exactly one new token");
+            // Decode: single new token (seq_len == 1). Hard assert — with
+            // seq_len > 1 the code below would silently drop tokens.
+            assert_eq!(seq_len, 1, "decode path expects exactly one new token");
             // Append new K/V to cache
             layer_cache.append(k3[0].clone(), v3[0].clone());
 
@@ -637,11 +656,12 @@ impl BitNetModel {
         let final_norm = RMSNorm::new(final_norm_w, cfg.rms_norm_eps);
 
         println!("Loading {} transformer layers...", cfg.num_hidden_layers);
+        let rope_cache = Arc::new(RoPECache::new(&BitNetBlock::rope_config(&cfg)));
         let mut layers = Vec::with_capacity(cfg.num_hidden_layers);
         for i in 0..cfg.num_hidden_layers {
             let weights = loader.load_layer(i)
                 .map_err(|e| format!("layer {i}: {e}"))?;
-            layers.push(BitNetBlock::from_weights(weights, &cfg));
+            layers.push(BitNetBlock::from_weights_shared_rope(weights, &cfg, Arc::clone(&rope_cache)));
             if (i + 1) % 5 == 0 || i + 1 == cfg.num_hidden_layers {
                 println!("  loaded {}/{} layers", i + 1, cfg.num_hidden_layers);
             }
@@ -708,6 +728,9 @@ impl BitNetModel {
     /// Returns the full sequence (prompt + generated tokens).
     pub fn generate_cached(&self, prompt_ids: &[u32], max_new_tokens: usize, eos_token_id: u32) -> Vec<u32> {
         let mut tokens: Vec<u32> = prompt_ids.to_vec();
+        if max_new_tokens == 0 {
+            return tokens;
+        }
         let mut kv_cache = BitNetKVCache::new(self.config.num_hidden_layers);
 
         // Prefill: process full prompt, populate KV cache

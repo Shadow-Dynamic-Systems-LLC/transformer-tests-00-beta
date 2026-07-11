@@ -20,6 +20,12 @@ def uniform_symmetric_quantize(x, bits=8):
     x_dq = x_q * scale
     return x_dq, scale
 
+def quantize_on_grid(x, grid_scale, bits=8):
+    """Quantize on a FIXED grid (shared across channels), with clipping."""
+    q_max = 2**(bits-1) - 1
+    x_q = np.round(x / grid_scale).clip(-q_max, q_max)
+    return x_q * grid_scale
+
 def test_vector_alpha_on_projection(weights, projection_name, layer_idx):
     """
     Test vector alpha on a single projection layer.
@@ -57,6 +63,20 @@ def test_vector_alpha_on_projection(weights, projection_name, layer_idx):
     mse_per_channel_after = np.zeros(out_features)
     ab_ratios = np.zeros(out_features)
 
+    # Corrected objective (mirrors the fixed Rust calibration):
+    # - activations quantized ONCE on their own unscaled grid
+    # - scaled weight columns W_j * s quantized on a grid SHARED across all
+    #   channels (from the global weight max), so alpha genuinely trades
+    #   resolution against clipping
+    # - the product is divided back by s to estimate the unscaled output
+    #
+    # NOTE: a previous version scaled X/s and W*s and quantized each on its
+    # own max-derived grid. That scheme is scale-invariant (s cancels
+    # exactly), so any per-channel "improvement" it measured was noise.
+    q_max = 2**(8-1) - 1
+    x_q, _ = uniform_symmetric_quantize(activations, bits=8)
+    w_grid = max(np.abs(weights).max(), 1e-8) / q_max
+
     for j in range(out_features):
         B_j = B_per_channel[j]
         ab_ratio = A / B_j if B_j > 1e-8 else 0.0
@@ -64,13 +84,10 @@ def test_vector_alpha_on_projection(weights, projection_name, layer_idx):
 
         # Baseline: α = 0.5 (scalar alpha midpoint)
         scale_baseline = (A / B_j) ** 0.5 if B_j > 1e-8 else 1.0
-        x_scaled_baseline = activations / scale_baseline
         w_scaled_baseline = weights[:, j:j+1] * scale_baseline
+        w_q_baseline = quantize_on_grid(w_scaled_baseline, w_grid)
 
-        x_q_baseline, _ = uniform_symmetric_quantize(x_scaled_baseline, bits=8)
-        w_q_baseline, _ = uniform_symmetric_quantize(w_scaled_baseline, bits=8)
-
-        output_baseline = (x_q_baseline @ w_q_baseline).flatten()
+        output_baseline = (x_q @ w_q_baseline).flatten() / scale_baseline
         mse_baseline = np.mean((ground_truth[:, j] - output_baseline) ** 2)
         mse_per_channel_before[j] = mse_baseline
 
@@ -80,13 +97,10 @@ def test_vector_alpha_on_projection(weights, projection_name, layer_idx):
 
         for alpha in alpha_candidates:
             scale = (A / B_j) ** alpha if B_j > 1e-8 else 1.0
-            x_scaled = activations / scale
             w_scaled = weights[:, j:j+1] * scale
+            w_q = quantize_on_grid(w_scaled, w_grid)
 
-            x_q, _ = uniform_symmetric_quantize(x_scaled, bits=8)
-            w_q, _ = uniform_symmetric_quantize(w_scaled, bits=8)
-
-            output = (x_q @ w_q).flatten()
+            output = (x_q @ w_q).flatten() / scale
             mse = np.mean((ground_truth[:, j] - output) ** 2)
 
             if mse < best_mse:

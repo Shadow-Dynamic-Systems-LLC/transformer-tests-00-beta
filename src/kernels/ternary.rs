@@ -81,26 +81,26 @@ impl TernaryDotI8 for TernaryBitplaneKernels {
         assert_eq!(a.len(), cols, "Activation length must match tensor columns");
         assert!(row < t.nrows(), "Row index out of bounds");
 
-        let mask_bytes = t.row_mask_bytes(row);
-        let sign_bytes = t.row_sign_bytes(row);
+        let (mask_bytes, bit_offset) = t.row_mask_bytes(row);
+        let (sign_bytes, _) = t.row_sign_bytes(row);
 
         let mut sum_pos = 0i32;
         let mut sum_neg = 0i32;
 
-        for j in 0..cols {
-            // Use local byte indexing within the row
-            let local_byte_idx = j / 8;
-            let local_bit_idx = j % 8;
+        for (j, &a_j) in a.iter().enumerate().take(cols) {
+            // Rows are bit-packed contiguously: element j of this row lives
+            // at slice bit `bit_offset + j` (rows need not be byte-aligned).
+            let bit = bit_offset + j;
+            let byte_idx = bit / 8;
+            let bit_idx = bit % 8;
 
-            if local_byte_idx < mask_bytes.len() {
-                let m = (mask_bytes[local_byte_idx] >> local_bit_idx) & 1;
-                if m == 1 {
-                    let s = (sign_bytes[local_byte_idx] >> local_bit_idx) & 1;
-                    if s == 1 {
-                        sum_pos += a[j] as i32;
-                    } else {
-                        sum_neg += a[j] as i32;
-                    }
+            let m = (mask_bytes[byte_idx] >> bit_idx) & 1;
+            if m == 1 {
+                let s = (sign_bytes[byte_idx] >> bit_idx) & 1;
+                if s == 1 {
+                    sum_pos += a_j as i32;
+                } else {
+                    sum_neg += a_j as i32;
                 }
             }
         }
@@ -304,6 +304,29 @@ mod tests {
         // Row 1: (-1)*10 + 0*20 + 1*30 + (-1)*40 = -10 + 0 + 30 - 40 = -20
         let dot1 = TernaryScalarKernels::ternary_dot_i8(&t, 1, &a);
         assert_eq!(dot1, -20);
+    }
+
+    #[test]
+    fn test_bitplane_matches_scalar_unaligned_rows() {
+        // Regression: with cols % 8 != 0, rows start mid-byte and the
+        // bitplane kernel used to read the wrong bits entirely.
+        for cols in [3usize, 4, 5, 7, 9, 13] {
+            let weights = ndarray::Array2::from_shape_fn((6, cols), |(i, j)| {
+                ((i * 31 + j * 17) as f32 * 0.37).sin()
+            });
+            let t = ternary_a_quantize(&weights);
+            let a: Vec<i8> = (0..cols).map(|j| (j as i8 % 7) - 3).collect();
+
+            for row in 0..6 {
+                let expected = TernaryScalarKernels::ternary_dot_i8(&t, row, &a);
+                let actual = TernaryBitplaneKernels::ternary_dot_i8(&t, row, &a);
+                assert_eq!(
+                    actual, expected,
+                    "bitplane mismatch at cols={}, row={}",
+                    cols, row
+                );
+            }
+        }
     }
 
     #[test]

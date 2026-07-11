@@ -486,53 +486,61 @@ fn extract_scale_for_position(scales: &ScaleInfo, position: usize) -> ScaleInfo 
 
 /// Combine per-position scales into a sequence-level scale
 ///
-/// For attention score computation, we need scales that work across
-/// the full sequence. This combines per-position scales appropriately.
+/// Each cache entry holds the scale a single token was quantized with, so
+/// the combined representation MUST preserve one scale per position —
+/// collapsing to a max would dequantize every other token with the wrong
+/// scale and corrupt the attention distribution (see the scale-retention
+/// note on [`KVCache`]).
+///
+/// Entries are `Global` or `PerHead` (that's what
+/// `extract_scale_for_position` produces); mixed sequences degrade
+/// gracefully by taking each position's max across heads.
 fn combine_scales_for_sequence(scales: &[ScaleInfo]) -> ScaleInfo {
     if scales.is_empty() {
         return ScaleInfo::Global(1.0);
     }
 
-    // Check if all scales are the same type and can be combined
-    match &scales[0] {
-        ScaleInfo::Global(s0) => {
-            // Take max of all global scales to be conservative
-            let max_scale = scales.iter()
-                .filter_map(|s| match s {
-                    ScaleInfo::Global(v) => Some(*v),
-                    _ => None,
-                })
-                .fold(*s0, f32::max);
-            ScaleInfo::Global(max_scale)
+    let seq_len = scales.len();
+    let all_global = scales.iter().all(|s| matches!(s, ScaleInfo::Global(_)));
+    let all_per_head = scales.iter().all(|s| matches!(s, ScaleInfo::PerHead(_)));
+
+    if all_global {
+        // One scale per position → PerToken, indexed by cache position
+        let mut token_scales = ndarray::Array1::<f32>::zeros(seq_len);
+        for (t, scale) in scales.iter().enumerate() {
+            if let ScaleInfo::Global(s) = scale {
+                token_scales[t] = *s;
+            }
         }
-        ScaleInfo::PerHead(s0) => {
-            // Combine per-head scales: take max across positions for each head
-            let n_heads = s0.len();
-            let mut combined = s0.clone();
-            for scale in scales.iter().skip(1) {
-                if let ScaleInfo::PerHead(s) = scale {
-                    for h in 0..n_heads {
-                        combined[h] = combined[h].max(s[h]);
-                    }
+        ScaleInfo::PerToken(token_scales)
+    } else if all_per_head {
+        // One scale per (head, position) → PerHeadPerToken
+        let n_heads = match &scales[0] {
+            ScaleInfo::PerHead(s) => s.len(),
+            _ => unreachable!(),
+        };
+        let mut combined = ndarray::Array2::<f32>::zeros((n_heads, seq_len));
+        for (t, scale) in scales.iter().enumerate() {
+            if let ScaleInfo::PerHead(s) = scale {
+                for h in 0..n_heads {
+                    combined[[h, t]] = s[h];
                 }
             }
-            ScaleInfo::PerHead(combined)
         }
-        _ => {
-            // For per-token scales, create a per-token array
-            let seq_len = scales.len();
-            let mut token_scales = ndarray::Array1::<f32>::zeros(seq_len);
-            for (t, scale) in scales.iter().enumerate() {
-                // Extract a representative scale value
-                token_scales[t] = match scale {
-                    ScaleInfo::Global(s) => *s,
-                    ScaleInfo::PerHead(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
-                    ScaleInfo::PerToken(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
-                    ScaleInfo::PerHeadPerToken(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
-                };
-            }
-            ScaleInfo::PerToken(token_scales)
+        ScaleInfo::PerHeadPerToken(combined)
+    } else {
+        // Mixed granularities: preserve per-position scales, collapsing
+        // heads with a max where necessary
+        let mut token_scales = ndarray::Array1::<f32>::zeros(seq_len);
+        for (t, scale) in scales.iter().enumerate() {
+            token_scales[t] = match scale {
+                ScaleInfo::Global(s) => *s,
+                ScaleInfo::PerHead(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
+                ScaleInfo::PerToken(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
+                ScaleInfo::PerHeadPerToken(s) => s.iter().fold(0.0f32, |a, &b| a.max(b)),
+            };
         }
+        ScaleInfo::PerToken(token_scales)
     }
 }
 
@@ -824,27 +832,67 @@ mod tests {
 
     #[test]
     fn test_combine_scales_for_sequence() {
-        // Test with Global scales
+        // Global per-position scales must be preserved per token, not
+        // collapsed to a max (regression: max-collapsing dequantized every
+        // non-max token with the wrong scale)
         let scales = vec![
             ScaleInfo::Global(0.1),
             ScaleInfo::Global(0.2),
             ScaleInfo::Global(0.15),
         ];
         let combined = combine_scales_for_sequence(&scales);
-        assert!(matches!(combined, ScaleInfo::Global(s) if (s - 0.2).abs() < 1e-6));
+        if let ScaleInfo::PerToken(s) = combined {
+            assert_eq!(s.len(), 3);
+            assert!((s[0] - 0.1).abs() < 1e-6);
+            assert!((s[1] - 0.2).abs() < 1e-6);
+            assert!((s[2] - 0.15).abs() < 1e-6);
+        } else {
+            panic!("Expected PerToken");
+        }
 
-        // Test with PerHead scales
+        // PerHead per-position scales must be preserved per (head, token)
         let scales = vec![
             ScaleInfo::PerHead(Array1::from_vec(vec![0.1, 0.2])),
             ScaleInfo::PerHead(Array1::from_vec(vec![0.15, 0.1])),
         ];
         let combined = combine_scales_for_sequence(&scales);
-        if let ScaleInfo::PerHead(s) = combined {
-            assert!((s[0] - 0.15).abs() < 1e-6);
-            assert!((s[1] - 0.2).abs() < 1e-6);
+        if let ScaleInfo::PerHeadPerToken(s) = combined {
+            assert_eq!(s.dim(), (2, 2));
+            assert!((s[[0, 0]] - 0.1).abs() < 1e-6);
+            assert!((s[[1, 0]] - 0.2).abs() < 1e-6);
+            assert!((s[[0, 1]] - 0.15).abs() < 1e-6);
+            assert!((s[[1, 1]] - 0.1).abs() < 1e-6);
         } else {
-            panic!("Expected PerHead");
+            panic!("Expected PerHeadPerToken");
         }
+    }
+
+    #[test]
+    fn test_cached_dequantization_uses_per_token_scales() {
+        // End-to-end: two tokens quantized with very different scales must
+        // each dequantize with their own scale via get_k_tensor()
+        let config = KVCacheConfig::new(1, 1, 2, 8, 8);
+        let mut cache = KVCache::new(config);
+
+        // Token 0: values [100, 100] at scale 0.01 → 1.0
+        let k0 = QuantizedTensor::new(
+            Array4::<i32>::from_elem((1, 1, 1, 2), 100),
+            ScaleInfo::Global(0.01),
+            8,
+        );
+        // Token 1: values [10, 10] at scale 1.0 → 10.0
+        let k1 = QuantizedTensor::new(
+            Array4::<i32>::from_elem((1, 1, 1, 2), 10),
+            ScaleInfo::Global(1.0),
+            8,
+        );
+        cache.append(&k0, &k0).unwrap();
+        cache.append(&k1, &k1).unwrap();
+
+        let k = cache.get_k_tensor();
+        let deq = k.dequantize();
+        assert!((deq[[0, 0, 0, 0]] - 1.0).abs() < 1e-6, "token 0 scale wrong");
+        assert!((deq[[0, 0, 1, 0]] - 10.0).abs() < 1e-6, "token 1 scale wrong");
     }
 
     #[test]

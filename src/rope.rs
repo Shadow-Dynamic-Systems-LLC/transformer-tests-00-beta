@@ -182,6 +182,60 @@ fn compute_inv_freq(dim: usize, theta: f32) -> Array1<f32> {
     })
 }
 
+/// YaRN: dimension index below which `num_rotations` full rotations occur
+/// within the original context (HF `find_correction_dim`)
+fn yarn_find_correction_dim(
+    num_rotations: f32,
+    dim: usize,
+    theta: f32,
+    original_max_len: usize,
+) -> f32 {
+    let two_pi = 2.0 * std::f32::consts::PI;
+    (dim as f32 * (original_max_len as f32 / (num_rotations * two_pi)).ln()) / (2.0 * theta.ln())
+}
+
+/// YaRN NTK-by-parts frequency adjustment (HF `yarn` rope_scaling)
+///
+/// High-frequency dims (many rotations within the original context) keep
+/// their base frequency (extrapolation); low-frequency dims are divided by
+/// `factor` (interpolation); dims in between blend along a linear ramp.
+fn yarn_adjust_inv_freq(
+    base_inv_freq: &Array1<f32>,
+    factor: f32,
+    original_max_len: usize,
+    dim: usize,
+    theta: f32,
+) -> Array1<f32> {
+    const BETA_FAST: f32 = 32.0;
+    const BETA_SLOW: f32 = 1.0;
+
+    let half_dim = dim / 2;
+    let low = yarn_find_correction_dim(BETA_FAST, dim, theta, original_max_len)
+        .floor()
+        .max(0.0);
+    let high = yarn_find_correction_dim(BETA_SLOW, dim, theta, original_max_len)
+        .ceil()
+        .min((half_dim.saturating_sub(1)) as f32);
+    let range = (high - low).max(1e-3);
+
+    Array1::from_shape_fn(half_dim, |i| {
+        // ramp: 0 = pure extrapolation (unchanged), 1 = pure interpolation
+        let ramp = ((i as f32 - low) / range).clamp(0.0, 1.0);
+        let extrapolation = base_inv_freq[i];
+        let interpolation = base_inv_freq[i] / factor;
+        extrapolation * (1.0 - ramp) + interpolation * ramp
+    })
+}
+
+/// YaRN attention temperature (HF default: `0.1 * ln(factor) + 1`)
+fn yarn_attention_factor(factor: f32) -> f32 {
+    if factor <= 1.0 {
+        1.0
+    } else {
+        0.1 * factor.ln() + 1.0
+    }
+}
+
 // ============================================================================
 // RoPE Cache
 // ============================================================================
@@ -209,8 +263,34 @@ pub struct RoPECache {
 
 impl RoPECache {
     /// Create a new RoPE cache from configuration
+    ///
+    /// Scaling modes:
+    /// - `Linear`: positions divided by `factor` (uniform interpolation)
+    /// - `Yarn`: NTK-by-parts frequency interpolation — high-frequency dims
+    ///   are extrapolated (left unchanged), low-frequency dims interpolated
+    ///   (divided by `factor`), with a linear ramp between; cos/sin are
+    ///   scaled by the YaRN attention temperature `0.1·ln(factor) + 1`.
+    ///   Positions are NOT divided. Matches the HuggingFace `yarn`
+    ///   rope_scaling implementation with default beta_fast=32, beta_slow=1.
     pub fn new(config: &RoPEConfig) -> Self {
-        let inv_freq = compute_inv_freq(config.dim, config.theta);
+        let base_inv_freq = compute_inv_freq(config.dim, config.theta);
+
+        let (inv_freq, attention_factor) = match &config.scaling {
+            Some(RoPEScaling::Yarn {
+                factor,
+                original_max_len,
+            }) => (
+                yarn_adjust_inv_freq(
+                    &base_inv_freq,
+                    *factor,
+                    *original_max_len,
+                    config.dim,
+                    config.theta,
+                ),
+                yarn_attention_factor(*factor),
+            ),
+            _ => (base_inv_freq, 1.0),
+        };
 
         // Precompute cos/sin for all positions
         let half_dim = config.dim / 2;
@@ -218,17 +298,17 @@ impl RoPECache {
         let mut sin_cached = Array2::zeros((config.max_seq_len, half_dim));
 
         for pos in 0..config.max_seq_len {
-            // Apply scaling if configured
+            // Linear scaling divides positions; YaRN already adjusted the
+            // frequencies, so positions stay unscaled
             let scaled_pos = match &config.scaling {
                 Some(RoPEScaling::Linear { factor }) => pos as f32 / factor,
-                Some(RoPEScaling::Yarn { factor, .. }) => pos as f32 / factor,
-                None => pos as f32,
+                _ => pos as f32,
             };
 
             for i in 0..half_dim {
                 let angle = scaled_pos * inv_freq[i];
-                cos_cached[[pos, i]] = angle.cos();
-                sin_cached[[pos, i]] = angle.sin();
+                cos_cached[[pos, i]] = angle.cos() * attention_factor;
+                sin_cached[[pos, i]] = angle.sin() * attention_factor;
             }
         }
 

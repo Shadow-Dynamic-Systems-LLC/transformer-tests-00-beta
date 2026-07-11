@@ -134,21 +134,28 @@ impl TernaryTensor {
     }
 
     /// Get raw mask bits for a row (for SIMD kernels)
-    pub fn row_mask_bytes(&self, row: usize) -> &[u8] {
+    ///
+    /// Rows are packed contiguously and need not start on a byte boundary.
+    /// Returns the covering byte slice plus the bit offset of the row's
+    /// first element within the first byte; callers MUST add this offset
+    /// when indexing bits (bit j of the row lives at slice bit `offset + j`).
+    pub fn row_mask_bytes(&self, row: usize) -> (&[u8], usize) {
         let start_bit = row * self.shape.1;
         let end_bit = start_bit + self.shape.1;
         let start_byte = start_bit / 8;
         let end_byte = end_bit.div_ceil(8);
-        &self.mask.as_raw_slice()[start_byte..end_byte]
+        (&self.mask.as_raw_slice()[start_byte..end_byte], start_bit % 8)
     }
 
     /// Get raw sign bits for a row (for SIMD kernels)
-    pub fn row_sign_bytes(&self, row: usize) -> &[u8] {
+    ///
+    /// Same offset contract as [`Self::row_mask_bytes`].
+    pub fn row_sign_bytes(&self, row: usize) -> (&[u8], usize) {
         let start_bit = row * self.shape.1;
         let end_bit = start_bit + self.shape.1;
         let start_byte = start_bit / 8;
         let end_byte = end_bit.div_ceil(8);
-        &self.sign.as_raw_slice()[start_byte..end_byte]
+        (&self.sign.as_raw_slice()[start_byte..end_byte], start_bit % 8)
     }
 
     /// Dequantize to FP32: w = t · scale
@@ -635,11 +642,34 @@ mod tests {
         let quantized = ternary_a_quantize(&weights);
 
         // Should be able to access raw bytes for SIMD
-        let mask_bytes = quantized.row_mask_bytes(0);
-        let sign_bytes = quantized.row_sign_bytes(0);
+        let (mask_bytes, mask_offset) = quantized.row_mask_bytes(0);
+        let (sign_bytes, sign_offset) = quantized.row_sign_bytes(0);
 
         assert!(!mask_bytes.is_empty());
         assert!(!sign_bytes.is_empty());
+        assert_eq!(mask_offset, 0);
+        assert_eq!(sign_offset, 0);
+
+        // Row 1 of an 8-wide tensor starts on a byte boundary too
+        let (_, offset_row1) = quantized.row_mask_bytes(1);
+        assert_eq!(offset_row1, 0);
+    }
+
+    #[test]
+    fn test_row_byte_access_unaligned() {
+        // 3 columns: rows do NOT start on byte boundaries (row 1 starts at bit 3)
+        let weights = array![
+            [1.0, -1.0, 0.0],
+            [-1.0, 0.0, 1.0],
+            [0.0, 1.0, -1.0],
+        ];
+
+        let quantized = ternary_a_quantize(&weights);
+
+        let (_, offset_row1) = quantized.row_mask_bytes(1);
+        assert_eq!(offset_row1, 3);
+        let (_, offset_row2) = quantized.row_mask_bytes(2);
+        assert_eq!(offset_row2, 6);
     }
 
     #[test]

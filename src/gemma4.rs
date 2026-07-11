@@ -51,6 +51,7 @@ use crate::safetensors::{SafetensorsLoader, TensorInfo};
 use crate::weight_loader::LoadError;
 use crate::norms::RMSNorm;
 use crate::moe::{MoeExpert, MoeRouter, MoeSparseFFN};
+use crate::rope::{RoPECache, RoPEConfig};
 
 // ============================================================================
 // Layer Type
@@ -88,6 +89,9 @@ pub struct Gemma4TextConfig {
     /// Sliding-window size (tokens).
     pub sliding_window: usize,
     pub rms_norm_eps: f32,
+    /// RoPE base frequency (theta). Defaults to 10000.0 when absent
+    /// from `config.json`.
+    pub rope_theta: f32,
     pub layer_types: Vec<LayerType>,
     pub vocab_size: usize,
     pub tie_word_embeddings: bool,
@@ -147,6 +151,11 @@ impl Gemma4Config {
             .and_then(|v| v.as_bool())
             .ok_or("missing or non-boolean field: tie_word_embeddings")?;
 
+        let rope_theta = tc
+            .get("rope_theta")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(10000.0) as f32;
+
         let layer_types_raw = tc
             .get("layer_types")
             .and_then(|v| v.as_array())
@@ -182,6 +191,7 @@ impl Gemma4Config {
                 top_k_experts,
                 sliding_window,
                 rms_norm_eps,
+                rope_theta,
                 layer_types,
                 vocab_size,
                 tie_word_embeddings,
@@ -388,7 +398,13 @@ pub struct Gemma4Block {
 
     // MoE sparse FFN
     moe: MoeSparseFFN,
+
+    // Rotary position embeddings (cos/sin cache sized to this layer's head_dim)
+    rope_cache: RoPECache,
 }
+
+/// Maximum sequence length precomputed for Gemma4 RoPE tables.
+const GEMMA4_ROPE_MAX_SEQ_LEN: usize = 8192;
 
 impl Gemma4Block {
     /// Create a Gemma4Block from loaded weights and config.
@@ -406,6 +422,9 @@ impl Gemma4Block {
             LayerType::SlidingAttention => Some(cfg.sliding_window),
             LayerType::FullAttention => None,
         };
+
+        let rope_cfg = RoPEConfig::new(cfg.rope_theta, head_dim, GEMMA4_ROPE_MAX_SEQ_LEN);
+        let rope_cache = RoPECache::new(&rope_cfg);
 
         // Create MoE sparse FFN first (since it needs to borrow weights)
         let pairs = weights.split_experts_gate_up(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
@@ -450,6 +469,7 @@ impl Gemma4Block {
             mlp_up: weights.mlp_up,
             mlp_down: weights.mlp_down,
             moe,
+            rope_cache,
         }
     }
 
@@ -500,6 +520,11 @@ impl Gemma4Block {
         let q = self.apply_qk_norm(&q, &self.q_norm);
         let k = self.apply_qk_norm(&k, &self.k_norm);
 
+        // Apply rotary position embeddings to Q and K (per head)
+        let positions: Vec<usize> = (0..seq_len).collect();
+        let q = self.apply_rope_per_head(&q, self.n_heads, &positions);
+        let k = self.apply_rope_per_head(&k, self.n_kv_heads, &positions);
+
         // Reshape for attention computation
         // Q: [seq, n_heads, head_dim]
         // K, V: [seq, n_kv_heads, head_dim]
@@ -510,12 +535,12 @@ impl Gemma4Block {
         // Handle GQA: repeat KV heads if n_heads > n_kv_heads
         let kv_heads_per_q = self.n_heads / self.n_kv_heads;
         let k_expanded = if kv_heads_per_q > 1 {
-            repeat_kv_heads(&k_reshaped, kv_heads_per_q)
+            repeat_kv_heads(&k_reshaped, kv_heads_per_q, self.head_dim)
         } else {
             k_reshaped
         };
         let v_expanded = if kv_heads_per_q > 1 {
-            repeat_kv_heads(&v_reshaped, kv_heads_per_q)
+            repeat_kv_heads(&v_reshaped, kv_heads_per_q, self.head_dim)
         } else {
             v_reshaped
         };
@@ -526,6 +551,26 @@ impl Gemma4Block {
         // Reshape back and apply output projection
         let attn_flat = reshape_from_attention(&attn_out, seq_len, self.n_heads * self.head_dim);
         attn_flat.dot(&self.o_proj.t())
+    }
+
+    /// Apply RoPE to each head slice of a `[seq, n_heads * head_dim]` tensor.
+    fn apply_rope_per_head(
+        &self,
+        x: &Array2<f32>,
+        n_heads: usize,
+        positions: &[usize],
+    ) -> Array2<f32> {
+        let mut output = x.clone();
+        for h in 0..n_heads {
+            let start = h * self.head_dim;
+            let end = start + self.head_dim;
+            let head = x.slice(ndarray::s![.., start..end]).to_owned();
+            let rotated = self.rope_cache.apply_2d(&head, positions);
+            output
+                .slice_mut(ndarray::s![.., start..end])
+                .assign(&rotated);
+        }
+        output
     }
 
     /// Apply Q/K normalization to attention projections.
@@ -606,17 +651,17 @@ impl Gemma4Block {
 
         for i in 0..seq_len {
             for j in 0..seq_len {
-                let mut mask = false;
-
                 // Causal mask: no attending to future positions
-                if j > i {
-                    mask = true;
-                }
+                let mut mask = j > i;
 
-                // Sliding window mask: only attend within window
-                if let Some(window) = self.sliding_window {
-                    if i >= window && j < i.saturating_sub(window) {
-                        mask = true;
+                // Sliding window mask: token i attends to the `window` most
+                // recent tokens, i.e. j ∈ (i - window, i] (HF convention,
+                // matching `TernaryAttention` in attention.rs)
+                if !mask {
+                    if let Some(window) = self.sliding_window {
+                        if i - j >= window {
+                            mask = true;
+                        }
                     }
                 }
 
@@ -700,21 +745,26 @@ fn reshape_from_attention(x: &Array2<f32>, _seq_len: usize, _total_dim: usize) -
 }
 
 /// Repeat KV heads for Group Query Attention.
-fn repeat_kv_heads(kv: &Array2<f32>, repeat: usize) -> Array2<f32> {
+///
+/// Each KV head is repeated `repeat` times CONTIGUOUSLY, so query head `h`
+/// maps to KV head `h / repeat` (HuggingFace `repeat_kv` convention). The
+/// downstream attention slices per-head blocks of `head_dim` columns.
+fn repeat_kv_heads(kv: &Array2<f32>, repeat: usize, head_dim: usize) -> Array2<f32> {
     if repeat == 1 {
         return kv.clone();
     }
 
-    // For simplicity in this test implementation, just repeat the entire KV tensor
-    // A more sophisticated implementation would properly handle the head dimension
     let seq_len = kv.nrows();
     let kv_dim = kv.ncols();
+    let n_kv_heads = kv_dim / head_dim;
 
     let mut expanded = Array2::zeros((seq_len, kv_dim * repeat));
-    for r in 0..repeat {
+    for q_head in 0..n_kv_heads * repeat {
+        let src_start = (q_head / repeat) * head_dim;
+        let dst_start = q_head * head_dim;
         for s in 0..seq_len {
-            for d in 0..kv_dim {
-                expanded[[s, r * kv_dim + d]] = kv[[s, d]];
+            for d in 0..head_dim {
+                expanded[[s, dst_start + d]] = kv[[s, src_start + d]];
             }
         }
     }

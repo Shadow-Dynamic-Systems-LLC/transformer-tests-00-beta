@@ -16,7 +16,7 @@
 //! - Accumulation: INT32 (safe for d ≤ 16M)
 //! - Boundaries: FP32 (scales, norms)
 
-use ndarray::{Array1, Array2, Axis};
+use ndarray::{Array1, Array2};
 use crate::calibration::ProjectionCalibration;
 use crate::quantization::uniform_symmetric_quantize;
 use crate::kernels::Dispatch;
@@ -167,14 +167,19 @@ impl QuantizedLinear {
     /// Forward pass with quantization
     ///
     /// # Algorithm
-    /// 1. Compute activation statistics: A = max|X|
-    /// 2. For each output channel j:
-    ///    a. Compute scale: s_j = (A / B_j)^α_j
-    ///    b. Scale activations: X' = X / s_j
-    ///    c. Scale weights: W'_j = W_j * s_j
-    ///    d. Quantize both to 8-bit
-    ///    e. Compute: Y_j = X' @ W'_j
-    /// 3. Dequantize and return
+    /// 1. Quantize activations globally: X_q with scale s_x
+    /// 2. Compute per-channel SQ-Unified scale: s_j = (A / B_j)^α_j
+    /// 3. Scale weight columns: W'_j = W_j * s_j
+    /// 4. Quantize W' with a SINGLE shared scale s_w across all output
+    ///    channels — the per-channel s_j redistributes the shared grid's
+    ///    resolution between channels, which is what makes alpha meaningful.
+    ///    (Quantizing each column with its own max-derived scale would cancel
+    ///    s_j exactly and make alpha a no-op.)
+    /// 5. Integer GEMM, then dequantize: Y_j = (X_q @ W'_q[:,j]) * s_x * s_w / s_j
+    ///
+    /// The product identity (X)(W_j * s_j) / s_j = X W_j keeps the output an
+    /// approximation of XW for every alpha; alpha only shifts quantization
+    /// error between channels.
     ///
     /// # Arguments
     /// * `input` - Input activations [batch, in_features]
@@ -210,35 +215,44 @@ impl QuantizedLinear {
         let default_alpha = Array1::from_elem(out_features, 0.5);
         let alpha_vec = self.alpha.as_ref().unwrap_or(&default_alpha);
 
-        let mut output = Array2::zeros((batch_size, out_features));
+        // Quantize activations once, globally
+        let x_q_result = uniform_symmetric_quantize(input, self.bits, None, 1e-8);
+        let x_q = x_q_result.quantized;
+        let s_x = x_q_result.scale[0];
 
-        // Process each output channel independently
+        // Per-channel SQ-Unified scales and scaled weight matrix W'
+        let mut channel_scales = Array1::<f32>::zeros(out_features);
+        let mut w_scaled = self.weights.clone();
         for j in 0..out_features {
             let b_j = self.weight_max_per_channel[j];
-            let alpha_j = alpha_vec[j];
+            let scale = if b_j < 1e-8 {
+                1.0 // zero column: any scale works, output stays zero
+            } else {
+                (a_global / b_j).powf(alpha_vec[j])
+            };
+            channel_scales[j] = scale;
+            w_scaled.column_mut(j).mapv_inplace(|w| w * scale);
+        }
 
-            if b_j < 1e-8 {
-                // Zero weights for this channel, skip
+        // Quantize W' with a single shared scale across all channels
+        let w_q_result = uniform_symmetric_quantize(&w_scaled, self.bits, None, 1e-8);
+        let w_q = w_q_result.quantized;
+        let s_w = w_q_result.scale[0];
+
+        let mut output = Array2::zeros((batch_size, out_features));
+
+        for j in 0..out_features {
+            if self.weight_max_per_channel[j] < 1e-8 {
                 continue;
             }
 
-            // Compute scale: s_j = (A / B_j)^α_j (SQ-Unified)
-            let scale = (a_global / b_j).powf(alpha_j);
+            // Dequantization factor: undo both quantization grids and the
+            // per-channel pre-scaling
+            let dequant = s_x * s_w / channel_scales[j];
 
-            // Scale activations and weights
-            let x_scaled = input.mapv(|x| x / scale);
-            let w_scaled = self.weights.column(j).mapv(|w| w * scale);
-
-            // Quantize to 8-bit
-            let x_q_result = uniform_symmetric_quantize(&x_scaled, self.bits, None, 1e-8);
-            let x_q = x_q_result.quantized;
-            let w_q_2d = w_scaled.clone().insert_axis(Axis(1)); // Make 2D for quantization
-            let w_q_result = uniform_symmetric_quantize(&w_q_2d, self.bits, None, 1e-8);
-            let w_q = w_q_result.quantized.column(0).to_owned();
-
-            // Matrix-vector multiply: output[:, j] = X_q @ W_q
-            // Uses SIMD-accelerated dot product when slices are contiguous
-            let w_slice = w_q.as_slice();
+            // Owned column copy so the SIMD kernel gets a contiguous slice
+            let w_col = w_q.column(j).to_owned();
+            let w_slice = w_col.as_slice();
             for i in 0..batch_size {
                 let x_row = x_q.row(i);
                 let sum = match (x_row.as_slice(), w_slice) {
@@ -247,12 +261,12 @@ impl QuantizedLinear {
                         // Fallback to scalar for non-contiguous arrays
                         let mut acc = 0.0f32;
                         for k in 0..in_features {
-                            acc += x_row[k] as f32 * w_q[k] as f32;
+                            acc += x_row[k] as f32 * w_col[k] as f32;
                         }
                         acc
                     }
                 };
-                output[[i, j]] = sum;
+                output[[i, j]] = sum * dequant;
             }
         }
 
@@ -359,6 +373,100 @@ mod tests {
 
         assert!(error.is_finite());
         assert!(error >= 0.0);
+    }
+
+    #[test]
+    fn test_forward_dequantizes_to_fp32_scale() {
+        // Regression: forward used to return raw INT8 code products
+        // (e.g. 127*127 = 16129 for this input) instead of dequantized values.
+        let weights = Array2::from_shape_vec((1, 1), vec![1.0]).unwrap();
+        let layer = QuantizedLinear::new(weights, None, 8);
+
+        let input = Array2::from_shape_vec((1, 1), vec![1.0]).unwrap();
+        let output = layer.forward(&input);
+
+        assert_relative_eq!(output[[0, 0]], 1.0, epsilon = 0.02);
+    }
+
+    #[test]
+    fn test_forward_approximates_fp32() {
+        // 8-bit quantization error on well-conditioned data should be small
+        // relative to the output magnitude.
+        let weights = Array2::from_shape_vec(
+            (4, 3),
+            vec![
+                0.5, -1.0, 2.0, //
+                1.5, 0.25, -0.75, //
+                -2.0, 1.0, 0.5, //
+                0.75, -0.5, 1.25,
+            ],
+        )
+        .unwrap();
+        let layer = QuantizedLinear::new(weights, None, 8);
+
+        let input =
+            Array2::from_shape_vec((2, 4), vec![1.0, -2.0, 0.5, 1.5, -0.25, 0.75, 2.0, -1.0])
+                .unwrap();
+
+        let y_q = layer.forward(&input);
+        let y_fp = layer.forward_fp32(&input);
+
+        for (q, fp) in y_q.iter().zip(y_fp.iter()) {
+            assert!(
+                (q - fp).abs() < 0.15,
+                "quantized {} deviates from fp32 {}",
+                q,
+                fp
+            );
+        }
+    }
+
+    #[test]
+    fn test_alpha_affects_output() {
+        // Regression: per-channel alpha used to cancel out exactly, making
+        // α=0 and α=1 produce bit-identical outputs. With shared-grid weight
+        // quantization, alpha must redistribute quantization error.
+        // Use channels with very different magnitudes so the effect is visible.
+        let weights = Array2::from_shape_vec(
+            (3, 2),
+            vec![
+                100.0, 0.011, //
+                -50.0, 0.007, //
+                75.0, -0.013,
+            ],
+        )
+        .unwrap();
+        let input =
+            Array2::from_shape_vec((2, 3), vec![0.9, -1.1, 0.6, -0.4, 1.2, -0.8]).unwrap();
+
+        let layer_a0 =
+            QuantizedLinear::new(weights.clone(), Some(Array1::from_vec(vec![0.0, 0.0])), 8);
+        let layer_a1 =
+            QuantizedLinear::new(weights.clone(), Some(Array1::from_vec(vec![1.0, 1.0])), 8);
+
+        let out_a0 = layer_a0.forward(&input);
+        let out_a1 = layer_a1.forward(&input);
+
+        let max_diff = (&out_a0 - &out_a1)
+            .iter()
+            .map(|d| d.abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            max_diff > 0.0,
+            "alpha must influence the quantized forward pass"
+        );
+
+        // At α=1 all scaled columns share the same max, i.e. per-channel
+        // resolution: the tiny channel 1 must reconstruct far better.
+        let y_fp = layer_a1.forward_fp32(&input);
+        let err_small_channel_a1: f32 = (0..2).map(|i| (out_a1[[i, 1]] - y_fp[[i, 1]]).abs()).sum();
+        let err_small_channel_a0: f32 = (0..2).map(|i| (out_a0[[i, 1]] - y_fp[[i, 1]]).abs()).sum();
+        assert!(
+            err_small_channel_a1 < err_small_channel_a0,
+            "α=1 should quantize the small-magnitude channel better ({} vs {})",
+            err_small_channel_a1,
+            err_small_channel_a0
+        );
     }
 
     #[test]

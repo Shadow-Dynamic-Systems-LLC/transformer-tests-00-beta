@@ -18,7 +18,20 @@ def uniform_symmetric_quantize(x, bits=8):
     return x_dq
 
 def calculate_mse(x, w, scales):
-    """Calculate MSE for quantization with per-output-channel scaling"""
+    """Calculate MSE for quantization with per-output-channel scaling.
+
+    The scaled weights W' = W * s share ONE quantization grid across all
+    output channels, so per-channel scales redistribute the grid's
+    resolution between channels. The quantized product must be divided
+    back by s per channel ((X)(W_j * s_j) / s_j = X W_j) so the result
+    estimates the unscaled ground truth.
+
+    NOTE: A previous version omitted the final division by `scales`,
+    which made the error term proportional to |1 - s| and mechanically
+    drove every channel to alpha=0. Results produced before this fix
+    (the "99.97% of channels optimal at alpha=0" finding) are artifacts
+    of that biased objective and must be regenerated.
+    """
     # scales: (output_channels,)
     # w: (input_channels, output_channels)
     # x: (batch, input_channels)
@@ -26,13 +39,13 @@ def calculate_mse(x, w, scales):
     # Scale weights per output channel
     w_scaled = w * scales[np.newaxis, :]
 
-    # Quantize
+    # Quantize (weights on a single shared grid across channels)
     x_q = uniform_symmetric_quantize(x)
     w_q = uniform_symmetric_quantize(w_scaled)
 
-    # Compute output
+    # Compute output and undo the per-channel pre-scaling
     original = x @ w
-    quantized = x_q @ w_q
+    quantized = (x_q @ w_q) / scales[np.newaxis, :]
 
     # MSE
     mse = np.mean((original - quantized) ** 2)
