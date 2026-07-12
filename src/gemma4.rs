@@ -47,11 +47,11 @@ use std::path::{Path, PathBuf};
 use ndarray::{Array1, Array2};
 use serde_json::Value;
 
+use crate::moe::{MoeExpert, MoeRouter, MoeSparseFFN};
+use crate::norms::RMSNorm;
+use crate::rope::{RoPECache, RoPEConfig};
 use crate::safetensors::{SafetensorsLoader, TensorInfo};
 use crate::weight_loader::LoadError;
-use crate::norms::RMSNorm;
-use crate::moe::{MoeExpert, MoeRouter, MoeSparseFFN};
-use crate::rope::{RoPECache, RoPEConfig};
 
 // ============================================================================
 // Layer Type
@@ -292,16 +292,10 @@ impl Gemma4LayerWeights {
                 let gate_flat = row.slice(ndarray::s![..moe_intermediate * hidden]);
                 let up_flat = row.slice(ndarray::s![moe_intermediate * hidden..]);
 
-                let gate = Array2::from_shape_vec(
-                    (moe_intermediate, hidden),
-                    gate_flat.to_vec(),
-                )
-                .expect("gate reshape");
-                let up = Array2::from_shape_vec(
-                    (moe_intermediate, hidden),
-                    up_flat.to_vec(),
-                )
-                .expect("up reshape");
+                let gate = Array2::from_shape_vec((moe_intermediate, hidden), gate_flat.to_vec())
+                    .expect("gate reshape");
+                let up = Array2::from_shape_vec((moe_intermediate, hidden), up_flat.to_vec())
+                    .expect("up reshape");
                 (gate, up)
             })
             .collect()
@@ -389,6 +383,7 @@ pub struct Gemma4Block {
     pre_ffn_norm: RMSNorm,
     post_ffn_norm: RMSNorm,
     pre_ffn_norm_2: RMSNorm,
+    post_ffn_norm_1: RMSNorm,
     post_ffn_norm_2: RMSNorm,
 
     // Shared dense MLP
@@ -414,8 +409,16 @@ impl Gemma4Block {
 
         // Choose n_heads/head_dim based on layer type
         let (n_heads, n_kv_heads, head_dim) = match weights.layer_type {
-            LayerType::SlidingAttention => (cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim),
-            LayerType::FullAttention => (cfg.num_attention_heads, cfg.num_global_key_value_heads, cfg.global_head_dim),
+            LayerType::SlidingAttention => (
+                cfg.num_attention_heads,
+                cfg.num_key_value_heads,
+                cfg.head_dim,
+            ),
+            LayerType::FullAttention => (
+                cfg.num_attention_heads,
+                cfg.num_global_key_value_heads,
+                cfg.global_head_dim,
+            ),
         };
 
         let sliding_window = match weights.layer_type {
@@ -427,20 +430,33 @@ impl Gemma4Block {
         let rope_cache = RoPECache::new(&rope_cfg);
 
         // Create MoE sparse FFN first (since it needs to borrow weights)
-        let pairs = weights.split_experts_gate_up(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
-        let downs = weights.split_experts_down(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
-        let experts: Vec<MoeExpert> = pairs.into_iter().zip(downs)
+        let pairs =
+            weights.split_experts_gate_up(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
+        let downs =
+            weights.split_experts_down(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
+        let experts: Vec<MoeExpert> = pairs
+            .into_iter()
+            .zip(downs)
             .map(|((gate, up), down)| MoeExpert::new(gate, up, down))
             .collect();
         let router = MoeRouter::new(weights.router_proj.clone());
-        let moe = MoeSparseFFN::new(router, experts, cfg.top_k_experts);
+        let moe = MoeSparseFFN::new_gemma4(
+            router,
+            experts,
+            cfg.top_k_experts,
+            weights.router_scale.clone(),
+            weights.per_expert_scale.clone(),
+            rms_norm_eps,
+        );
 
         // Create normalization layers
         let input_layernorm = RMSNorm::new(weights.input_layernorm.clone(), rms_norm_eps);
-        let post_attention_layernorm = RMSNorm::new(weights.post_attention_layernorm.clone(), rms_norm_eps);
+        let post_attention_layernorm =
+            RMSNorm::new(weights.post_attention_layernorm.clone(), rms_norm_eps);
         let pre_ffn_norm = RMSNorm::new(weights.pre_ffn_norm.clone(), rms_norm_eps);
         let post_ffn_norm = RMSNorm::new(weights.post_ffn_norm.clone(), rms_norm_eps);
         let pre_ffn_norm_2 = RMSNorm::new(weights.pre_ffn_norm_2.clone(), rms_norm_eps);
+        let post_ffn_norm_1 = RMSNorm::new(weights.post_ffn_norm_1.clone(), rms_norm_eps);
         let post_ffn_norm_2 = RMSNorm::new(weights.post_ffn_norm_2.clone(), rms_norm_eps);
 
         Self {
@@ -464,6 +480,7 @@ impl Gemma4Block {
             pre_ffn_norm,
             post_ffn_norm,
             pre_ffn_norm_2,
+            post_ffn_norm_1,
             post_ffn_norm_2,
             mlp_gate: weights.mlp_gate,
             mlp_up: weights.mlp_up,
@@ -487,21 +504,20 @@ impl Gemma4Block {
         let x_norm = self.input_layernorm.forward(&x);
         let mut attn_out = self.attention_forward(&x_norm);
         attn_out = self.post_attention_layernorm.forward(&attn_out);
-        x = x + attn_out * self.layer_scalar;
+        x = x + attn_out;
 
-        // 2. Dual FFN
-        // Shared dense FFN
+        // 2. Dual FFN with the reference residual/norm order.
+        let residual = x.clone();
         let shared_in = self.pre_ffn_norm.forward(&x);
         let mut shared_out = self.gated_silu_ffn(&shared_in);
-        shared_out = self.post_ffn_norm.forward(&shared_out);
+        shared_out = self.post_ffn_norm_1.forward(&shared_out);
 
-        // MoE sparse FFN
-        let moe_in = self.pre_ffn_norm_2.forward(&x);
+        let moe_in = self.pre_ffn_norm_2.forward(&residual);
         let mut moe_out = self.moe.forward(&moe_in);
         moe_out = self.post_ffn_norm_2.forward(&moe_out);
 
-        // Combine outputs
-        x + shared_out + moe_out
+        let combined = self.post_ffn_norm.forward(&(shared_out + moe_out));
+        (residual + combined) * self.layer_scalar
     }
 
     /// Multi-head attention forward pass (FP32 implementation).
@@ -513,7 +529,7 @@ impl Gemma4Block {
         let k = x_norm.dot(&self.k_proj.t()); // [seq, n_kv_heads * head_dim]
         let v = match &self.v_proj {
             Some(v_proj) => x_norm.dot(&v_proj.t()), // [seq, n_kv_heads * head_dim]
-            None => k.clone(), // For FullAttention: K = V
+            None => k.clone(),                       // For FullAttention: K = V
         };
 
         // Apply Q/K normalization
@@ -734,7 +750,12 @@ fn softmax_2d(x: &Array2<f32>) -> Array2<f32> {
 }
 
 /// Reshape tensor from [seq, total_dim] to [seq, n_heads, head_dim] format for attention.
-fn reshape_for_attention(x: &Array2<f32>, _seq_len: usize, _n_heads: usize, _head_dim: usize) -> Array2<f32> {
+fn reshape_for_attention(
+    x: &Array2<f32>,
+    _seq_len: usize,
+    _n_heads: usize,
+    _head_dim: usize,
+) -> Array2<f32> {
     // For simplicity, keep as [seq, n_heads * head_dim] but grouped by head
     x.clone()
 }
@@ -853,7 +874,12 @@ impl Gemma4Loader {
         let index = SafetensorsLoader::inspect(&sf_path)?;
         let data_start = Self::compute_data_start(&sf_path)?;
 
-        Ok(Self { path: sf_path, index, data_start, config })
+        Ok(Self {
+            path: sf_path,
+            index,
+            data_start,
+            config,
+        })
     }
 
     /// Number of tensors in the file (including vision tower).
@@ -905,33 +931,38 @@ impl Gemma4Loader {
             .ok_or_else(|| {
                 LoadError::ParseError(format!(
                     "layer {} out of range (n_layers={})",
-                    layer,
-                    self.config.text_config.num_hidden_layers
+                    layer, self.config.text_config.num_hidden_layers
                 ))
             })?;
 
         // Attention projections
         let q_proj = self.load_2d(&format!(
-            "model.language_model.layers.{}.self_attn.q_proj.weight", n
+            "model.language_model.layers.{}.self_attn.q_proj.weight",
+            n
         ))?;
         let k_proj = self.load_2d(&format!(
-            "model.language_model.layers.{}.self_attn.k_proj.weight", n
+            "model.language_model.layers.{}.self_attn.k_proj.weight",
+            n
         ))?;
         // Full-attention layers (attention_k_eq_v=true) share K and V — no v_proj tensor.
         let v_proj = match layer_type {
             LayerType::SlidingAttention => Some(self.load_2d(&format!(
-                "model.language_model.layers.{}.self_attn.v_proj.weight", n
+                "model.language_model.layers.{}.self_attn.v_proj.weight",
+                n
             ))?),
             LayerType::FullAttention => None,
         };
         let o_proj = self.load_2d(&format!(
-            "model.language_model.layers.{}.self_attn.o_proj.weight", n
+            "model.language_model.layers.{}.self_attn.o_proj.weight",
+            n
         ))?;
         let q_norm = self.load_1d(&format!(
-            "model.language_model.layers.{}.self_attn.q_norm.weight", n
+            "model.language_model.layers.{}.self_attn.q_norm.weight",
+            n
         ))?;
         let k_norm = self.load_1d(&format!(
-            "model.language_model.layers.{}.self_attn.k_norm.weight", n
+            "model.language_model.layers.{}.self_attn.k_norm.weight",
+            n
         ))?;
 
         // Layer scalar (shape [1])
@@ -940,10 +971,12 @@ impl Gemma4Loader {
 
         // Norms
         let input_layernorm = self.load_1d(&format!(
-            "model.language_model.layers.{}.input_layernorm.weight", n
+            "model.language_model.layers.{}.input_layernorm.weight",
+            n
         ))?;
         let post_attention_layernorm = self.load_1d(&format!(
-            "model.language_model.layers.{}.post_attention_layernorm.weight", n
+            "model.language_model.layers.{}.post_attention_layernorm.weight",
+            n
         ))?;
         let pre_ffn_norm = self.load_1d(&WeightNames::gemma4_pre_ffn_norm(n))?;
         let post_ffn_norm = self.load_1d(&WeightNames::gemma4_post_ffn_norm(n))?;
@@ -953,13 +986,16 @@ impl Gemma4Loader {
 
         // Shared dense MLP
         let mlp_gate = self.load_2d(&format!(
-            "model.language_model.layers.{}.mlp.gate_proj.weight", n
+            "model.language_model.layers.{}.mlp.gate_proj.weight",
+            n
         ))?;
         let mlp_up = self.load_2d(&format!(
-            "model.language_model.layers.{}.mlp.up_proj.weight", n
+            "model.language_model.layers.{}.mlp.up_proj.weight",
+            n
         ))?;
         let mlp_down = self.load_2d(&format!(
-            "model.language_model.layers.{}.mlp.down_proj.weight", n
+            "model.language_model.layers.{}.mlp.down_proj.weight",
+            n
         ))?;
 
         // MoE router
@@ -1021,7 +1057,8 @@ impl Gemma4Loader {
 
         let mut file = std::fs::File::open(&self.path)?;
         let bytes = crate::safetensors::read_tensor_bytes_pub(&mut file, info, self.data_start)?;
-        let floats = crate::safetensors::bytes_to_f32_vec_pub(&bytes, info.dtype, info.n_elements())?;
+        let floats =
+            crate::safetensors::bytes_to_f32_vec_pub(&bytes, info.dtype, info.n_elements())?;
 
         Ok(Array1::from_vec(floats))
     }
@@ -1033,7 +1070,10 @@ impl Gemma4Loader {
             .ok_or_else(|| LoadError::MissingWeight(name.to_string()))?;
 
         if info.shape.is_empty() {
-            return Err(LoadError::ParseError(format!("tensor {} is a scalar", name)));
+            return Err(LoadError::ParseError(format!(
+                "tensor {} is a scalar",
+                name
+            )));
         }
 
         let mut file = std::fs::File::open(&self.path)?;
@@ -1091,8 +1131,14 @@ mod tests {
         assert_eq!(cfg.num_experts, 4);
         assert_eq!(cfg.text_config.num_hidden_layers, 2);
         assert_eq!(cfg.text_config.layer_types.len(), 2);
-        assert!(matches!(cfg.text_config.layer_types[0], LayerType::SlidingAttention));
-        assert!(matches!(cfg.text_config.layer_types[1], LayerType::FullAttention));
+        assert!(matches!(
+            cfg.text_config.layer_types[0],
+            LayerType::SlidingAttention
+        ));
+        assert!(matches!(
+            cfg.text_config.layer_types[1],
+            LayerType::FullAttention
+        ));
     }
 
     #[test]

@@ -1,6 +1,9 @@
-use sds_quantization::gemma4_generate::{GenerationConfig, TinyGemma4Model, sample_next_token};
-use ndarray::{Array1, Array2};
 use approx::assert_abs_diff_eq;
+use ndarray::{Array1, Array2};
+use sds_quantization::gemma4::{Gemma4TextConfig, LayerType};
+use sds_quantization::gemma4_generate::{
+    sample_next_token, Gemma4Model, GenerationConfig, TinyGemma4Model,
+};
 
 /// Create a minimal test model for validation
 fn make_tiny_model(vocab_size: usize, hidden_size: usize) -> TinyGemma4Model {
@@ -13,7 +16,8 @@ fn make_tiny_model(vocab_size: usize, hidden_size: usize) -> TinyGemma4Model {
     for i in 0..vocab_size {
         for j in 0..hidden_size {
             if i != j {
-                embed_tokens[[i, j]] = 0.1 * (i as f32 + j as f32) / (vocab_size + hidden_size) as f32;
+                embed_tokens[[i, j]] =
+                    0.1 * (i as f32 + j as f32) / (vocab_size + hidden_size) as f32;
             }
         }
     }
@@ -37,6 +41,52 @@ fn test_generation_config_default() {
     assert_abs_diff_eq!(cfg.temperature, 0.0, epsilon = 1e-6);
     assert_eq!(cfg.top_k, 0);
     assert_eq!(cfg.eos_token_id, 1);
+    assert_eq!(cfg.seed, 42);
+}
+
+fn make_complete_tiny_model(vocab_size: usize, hidden_size: usize) -> Gemma4Model {
+    let mut embeddings = Array2::zeros((vocab_size, hidden_size));
+    for i in 0..vocab_size.min(hidden_size) {
+        embeddings[[i, i]] = 1.0;
+    }
+    let config = Gemma4TextConfig {
+        hidden_size,
+        num_hidden_layers: 0,
+        num_attention_heads: 1,
+        num_key_value_heads: 1,
+        num_global_key_value_heads: 1,
+        head_dim: hidden_size,
+        global_head_dim: hidden_size,
+        intermediate_size: hidden_size,
+        moe_intermediate_size: hidden_size,
+        num_experts: 1,
+        top_k_experts: 1,
+        sliding_window: 8,
+        rms_norm_eps: 1e-6,
+        rope_theta: 10000.0,
+        layer_types: Vec::<LayerType>::new(),
+        vocab_size,
+        tie_word_embeddings: true,
+    };
+    Gemma4Model::from_parts(embeddings, vec![], Array1::ones(hidden_size), config).unwrap()
+}
+
+#[test]
+fn test_complete_model_forward_and_generate() {
+    let model = make_complete_tiny_model(8, 8);
+    let logits = model.forward(&[2, 3]).unwrap();
+    assert_eq!(logits.dim(), (2, 8));
+    let generated = model
+        .generate(&[2], &GenerationConfig::greedy(2).with_eos(99))
+        .unwrap();
+    assert_eq!(generated.len(), 3);
+}
+
+#[test]
+fn test_complete_model_rejects_invalid_tokens() {
+    let model = make_complete_tiny_model(4, 4);
+    assert!(model.forward(&[]).is_err());
+    assert!(model.forward(&[4]).is_err());
 }
 
 #[test]
@@ -165,7 +215,11 @@ fn test_tiny_model_generate_includes_input() {
     // Output should start with the input tokens
     assert!(output.len() >= input_ids.len());
     for (i, &token) in input_ids.iter().enumerate() {
-        assert_eq!(output[i], token, "Output token {} should match input token {}", i, token);
+        assert_eq!(
+            output[i], token,
+            "Output token {} should match input token {}",
+            i, token
+        );
     }
 }
 
@@ -204,7 +258,10 @@ fn test_tiny_model_generate_deterministic() {
     let output1 = model.generate(&input_ids, &cfg);
     let output2 = model.generate(&input_ids, &cfg);
 
-    assert_eq!(output1, output2, "Greedy generation should be deterministic");
+    assert_eq!(
+        output1, output2,
+        "Greedy generation should be deterministic"
+    );
 }
 
 #[test]
@@ -259,5 +316,8 @@ fn test_tiny_model_no_blocks_identity_path() {
         }
     }
 
-    assert!(differs, "Different input tokens should produce different logit vectors");
+    assert!(
+        differs,
+        "Different input tokens should produce different logit vectors"
+    );
 }

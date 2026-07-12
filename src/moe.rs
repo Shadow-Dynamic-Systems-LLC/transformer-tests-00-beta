@@ -22,7 +22,7 @@
 //! output   = hidden @ down_proj.T  [1, hidden]
 //! ```
 
-use ndarray::{Array2, Axis};
+use ndarray::{Array1, Array2, Axis};
 
 // ============================================================================
 // Router
@@ -112,7 +112,11 @@ pub struct MoeExpert {
 impl MoeExpert {
     /// Create an expert from its three weight matrices.
     pub fn new(gate_proj: Array2<f32>, up_proj: Array2<f32>, down_proj: Array2<f32>) -> Self {
-        Self { gate_proj, up_proj, down_proj }
+        Self {
+            gate_proj,
+            up_proj,
+            down_proj,
+        }
     }
 
     /// Forward pass for a single token.
@@ -165,6 +169,9 @@ pub struct MoeSparseFFN {
     pub experts: Vec<MoeExpert>,
     pub top_k: usize,
     pub hidden_size: usize,
+    router_input_scale: Array1<f32>,
+    per_expert_scale: Array1<f32>,
+    router_rms_norm_eps: Option<f32>,
 }
 
 impl MoeSparseFFN {
@@ -173,10 +180,70 @@ impl MoeSparseFFN {
     /// # Panics
     /// Panics if `experts` is empty or if `top_k > experts.len()`.
     pub fn new(router: MoeRouter, experts: Vec<MoeExpert>, top_k: usize) -> Self {
-        assert!(!experts.is_empty(), "MoeSparseFFN requires at least one expert");
+        let hidden_size = experts.first().map(MoeExpert::hidden_size).unwrap_or(0);
+        let n_experts = experts.len();
+        Self::new_scaled(
+            router,
+            experts,
+            top_k,
+            Array1::ones(hidden_size),
+            Array1::ones(n_experts),
+        )
+    }
+
+    /// Construct with Gemma 4 router-input and per-expert output scales.
+    pub fn new_scaled(
+        router: MoeRouter,
+        experts: Vec<MoeExpert>,
+        top_k: usize,
+        router_input_scale: Array1<f32>,
+        per_expert_scale: Array1<f32>,
+    ) -> Self {
+        assert!(
+            !experts.is_empty(),
+            "MoeSparseFFN requires at least one expert"
+        );
         assert!(top_k <= experts.len(), "top_k cannot exceed n_experts");
         let hidden_size = experts[0].hidden_size();
-        Self { router, experts, top_k, hidden_size }
+        assert_eq!(
+            router_input_scale.len(),
+            hidden_size,
+            "router scale must match hidden size"
+        );
+        assert_eq!(
+            per_expert_scale.len(),
+            experts.len(),
+            "expert scales must match expert count"
+        );
+        Self {
+            router,
+            experts,
+            top_k,
+            hidden_size,
+            router_input_scale,
+            per_expert_scale,
+            router_rms_norm_eps: None,
+        }
+    }
+
+    /// Construct with Gemma 4 router normalization and learned scales.
+    pub fn new_gemma4(
+        router: MoeRouter,
+        experts: Vec<MoeExpert>,
+        top_k: usize,
+        router_input_scale: Array1<f32>,
+        per_expert_scale: Array1<f32>,
+        rms_norm_eps: f32,
+    ) -> Self {
+        let mut layer = Self::new_scaled(
+            router,
+            experts,
+            top_k,
+            router_input_scale,
+            per_expert_scale,
+        );
+        layer.router_rms_norm_eps = Some(rms_norm_eps);
+        layer
     }
 
     /// Forward pass for a sequence of tokens.
@@ -188,7 +255,17 @@ impl MoeSparseFFN {
     /// Output `[seq_len, hidden_size]`
     pub fn forward(&self, x: &Array2<f32>) -> Array2<f32> {
         let seq_len = x.nrows();
-        let (indices, scores) = self.router.route(x, self.top_k);
+        let mut router_input = x.clone();
+        if let Some(eps) = self.router_rms_norm_eps {
+            for mut row in router_input.rows_mut() {
+                let mean_square = row.iter().map(|value| value * value).sum::<f32>()
+                    / self.hidden_size as f32;
+                row /= (mean_square + eps).sqrt();
+            }
+            router_input /= (self.hidden_size as f32).sqrt();
+        }
+        router_input *= &self.router_input_scale;
+        let (indices, scores) = self.router.route(&router_input, self.top_k);
 
         let mut out = Array2::zeros((seq_len, self.hidden_size));
 
@@ -197,13 +274,21 @@ impl MoeSparseFFN {
         {
             // Extract the single-token row as a [1, hidden] view
             let token_row = x.row(token_idx);
-            let token_view =
-                token_row.view().insert_axis(Axis(0)).into_owned();
+            let token_view = token_row.view().insert_axis(Axis(0)).into_owned();
 
+            let selected_sum: f32 = expert_scores.iter().sum();
             for (&expert_idx, &weight) in expert_indices.iter().zip(expert_scores.iter()) {
                 let expert_out = self.experts[expert_idx].forward(&token_view);
                 let mut out_row = out.row_mut(token_idx);
-                out_row.scaled_add(weight, &expert_out.row(0));
+                let normalized_weight = if selected_sum > 0.0 {
+                    weight / selected_sum
+                } else {
+                    0.0
+                };
+                out_row.scaled_add(
+                    normalized_weight * self.per_expert_scale[expert_idx],
+                    &expert_out.row(0),
+                );
             }
         }
 
@@ -260,5 +345,26 @@ mod tests {
     fn test_silu_positive_monotonic() {
         assert!(silu(1.0) > silu(0.0));
         assert!(silu(2.0) > silu(1.0));
+    }
+
+    #[test]
+    fn test_scaled_moe_applies_per_expert_output_scale() {
+        let router = MoeRouter::new(Array2::zeros((1, 2)));
+        let expert = MoeExpert::new(
+            Array2::ones((1, 2)),
+            Array2::ones((1, 2)),
+            Array2::ones((2, 1)),
+        );
+        let base = MoeSparseFFN::new_scaled(
+            router,
+            vec![expert],
+            1,
+            Array1::ones(2),
+            Array1::from_vec(vec![2.0]),
+        );
+        let output = base.forward(&Array2::ones((1, 2)));
+        let expected = 2.0 * silu(2.0) * 2.0;
+        assert!((output[[0, 0]] - expected).abs() < 1e-5);
+        assert!((output[[0, 1]] - expected).abs() < 1e-5);
     }
 }

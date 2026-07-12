@@ -228,6 +228,20 @@ Best configurations:
 
 ## Comparison Tools
 
+### Gemma 4 text inference
+
+The Gemma 4 text path loads real embeddings, all transformer/MoE blocks, final
+RMSNorm, and the tied language-model head. It supports greedy or seeded
+temperature/top-k generation. The loader currently expects a single
+`model.safetensors` file.
+
+```bash
+cargo run --release --example gemma4_generate -- /path/to/gemma4 2,3,4 16
+```
+
+The example accepts integer token IDs and prints integer token IDs; tokenizer
+integration and the multimodal vision tower are outside this text-model path.
+
 ### Deep Comparison Analysis
 
 ```bash
