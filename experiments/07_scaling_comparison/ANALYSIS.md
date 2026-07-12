@@ -1,5 +1,10 @@
 # SQ-Split vs SQ-Unified: Real Model Analysis
 
+> **Historical analysis warning (2026-07-12).** Alpha objectives and baselines
+> were corrected after this analysis was produced. Treat the conclusions below
+> as historical until Experiment 07 is rerun with explicit grid policy and the
+> α=1/direct-per-channel control.
+
 ## Experiment Summary
 
 Tested SQ-Split and SQ-Unified scaling laws on three architecturally distinct models:

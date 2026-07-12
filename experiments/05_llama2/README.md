@@ -1,5 +1,9 @@
 # TinyLlama Vector Alpha Testing (Experiment 5)
 
+> **Historical premise withdrawn (2026-07-12).** The GPT-2 97.1%/α=0 result
+> this experiment sought to generalize was invalid. The corrected TinyLlama
+> driver has not been rerun because its local weight arrays are absent.
+
 ## Overview
 Tests vector alpha hypothesis on TinyLlama-1.1B to validate whether the pattern discovered on GPT-2 (97.1% improvement) generalizes to Llama 2 architecture.
 

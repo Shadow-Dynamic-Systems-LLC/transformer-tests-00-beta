@@ -249,6 +249,14 @@ See `COMPARISON_GUIDE.md` for detailed analysis of SQ-Split vs SQ-Unified, inclu
 
 ## Vector Alpha Hypothesis
 
+> **Historical result withdrawn (2026-07-12).** The former 57–97% and
+> near-universal α=0 claims were produced by contaminated objectives. The
+> corrected output-weight experiment reduces analytically to per-channel
+> weight quantization at α=1, while the product-preserving contracted-channel
+> pilot overfits at the full 768-channel width. See
+> `results/alpha-rerun-20260711.md` and
+> `experiments/01c_contracted_alpha/results/REPORT.md`.
+
 A major investigation into whether alpha should be a **per-output-channel vector** rather than a global scalar.
 
 ### Key Results

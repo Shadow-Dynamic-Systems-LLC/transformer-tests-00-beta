@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+> **Alpha-results correction (2026-07-12):** The historical 57–97%, 97.1%,
+> and α=0 claims in this file are withdrawn. The corrected output-weight
+> formulation is an α=1/per-channel-weight-quantization control; a held-out
+> contracted-channel pilot overfit at full width. Use
+> `results/alpha-rerun-20260711.md` and
+> `experiments/01c_contracted_alpha/results/REPORT.md` as the current record.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ---

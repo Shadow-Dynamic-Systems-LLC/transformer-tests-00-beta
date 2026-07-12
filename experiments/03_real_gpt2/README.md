@@ -1,5 +1,11 @@
 # Real GPT-2 Network Testing
 
+> **Historical result withdrawn (2026-07-12).** The 97.1% and α≈0 claims below
+> came from a biased objective. Under the corrected own-max output-weight
+> formulation, α=1 is analytically direct per-channel weight quantization and
+> the coordinate vector adds no advantage over that ceiling. See
+> `../../results/alpha-rerun-20260711.md`.
+
 ## Overview
 Tests vector alpha on real production GPT-2 Small weights from HuggingFace.
 
@@ -17,4 +23,3 @@ Tests vector alpha on real production GPT-2 Small weights from HuggingFace.
 - Pattern confirmed: All α≈0 for A/B >> 1
 
 This validates the hypothesis on production weights!
-

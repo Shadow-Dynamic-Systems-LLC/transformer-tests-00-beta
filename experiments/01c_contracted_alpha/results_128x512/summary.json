@@ -1,0 +1,33 @@
+{
+  "protocol": {
+    "calibration_seeds": [
+      41,
+      42,
+      43
+    ],
+    "evaluation_seeds_per_calibration": 5,
+    "alpha_candidates": [
+      0.0,
+      0.10000000149011612,
+      0.20000000298023224,
+      0.30000001192092896,
+      0.4000000059604645,
+      0.5,
+      0.6000000238418579,
+      0.699999988079071,
+      0.800000011920929,
+      0.8999999761581421,
+      1.0
+    ],
+    "calibration_rows": 64,
+    "evaluation_rows": 256,
+    "input_channels": 128,
+    "output_channels": 512
+  },
+  "runs": 9,
+  "heldout_vector_vs_scalar_mean_pct": 3.7645587461036607,
+  "heldout_vector_vs_scalar_median_pct": 2.9859326166501887,
+  "heldout_vector_vs_scalar_min_pct": -1.073818458120781,
+  "heldout_vector_vs_scalar_max_pct": 14.544968325696617,
+  "runs_vector_better": 8
+}

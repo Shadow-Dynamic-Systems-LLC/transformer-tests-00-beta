@@ -1,5 +1,9 @@
 # Diagnostic Experiments
 
+> **Historical diagnostic withdrawn (2026-07-12).** Corrected Experiment 03
+> produced no α=0 cohort, so the fine-grid-near-zero conclusion below is not
+> applicable. See `../../results/alpha-rerun-20260711.md`.
+
 ## Overview
 Fine-grained analysis of the vector alpha results.
 
@@ -28,4 +32,3 @@ Is α=0 a true optimum or grid artifact?
 
 ## Conclusion
 The 97% improvement is REAL, driven by correcting 99.97% of channels from α=0.5→α=0.0
-

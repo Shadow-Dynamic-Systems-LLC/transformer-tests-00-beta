@@ -1,5 +1,9 @@
 # Empirical Comparison of SQ-Split and SQ-Unified Scaling Laws for Quantized Transformer Inference
 
+> **Historical preprint warning (2026-07-12).** The experiment objectives and
+> alpha baselines were corrected after this draft was produced. Its empirical
+> claims require regeneration and must not be cited as current findings.
+
 **Abstract.** Two competing scaling laws have emerged in the quantization literature for balancing activation and weight magnitudes during low-bit inference: SQ-Split ($s = A^\alpha / B^{1-\alpha}$) and SQ-Unified ($s = (A/B)^\alpha$). Theoretical analysis on synthetic data suggests SQ-Split achieves 20× better reconstruction quality at optimal $\alpha$, while SQ-Unified offers 80× greater robustness to $\alpha$ selection. We evaluate both methods on three production transformer architectures—GPT-2 (124M), TinyLlama (1.1B), and SmolLM3 (3B)—spanning 478 projection layers and 2.1M channels. Contrary to theoretical predictions, we find that **both methods achieve identical reconstruction quality and robustness on real models**, with quality ratios of 1.00× across all architectures. We identify the cause: real transformer weights exhibit narrow, consistent activation-to-weight ratio distributions that eliminate the dramatic trade-offs observed in synthetic benchmarks. These findings suggest practitioners can choose either scaling law based on implementation convenience rather than theoretical optimality.
 
 ---

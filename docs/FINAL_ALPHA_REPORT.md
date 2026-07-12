@@ -1,5 +1,14 @@
 # Vector Alpha Hypothesis: Complete Investigation Report
 
+> **Invalidated historical report (2026-07-12).** The headline 57–100%,
+> 97.1%, and α=0 conclusions below do not survive corrected objectives and
+> must not be cited as findings. The corrected output-weight result is an
+> α=1/per-channel-weight-quantization control, not a novel vector-alpha
+> effect. A held-out contracted-channel pilot subsequently lost 8.07% versus
+> the best scalar alpha at the full 768-channel width. See
+> `../results/alpha-rerun-20260711.md` and
+> `../experiments/01c_contracted_alpha/results/REPORT.md`.
+
 ## Executive Summary
 
 **Research Question**: *"What if alpha is itself a vector and we've been simplifying to a scalar, only seeing a single dimension of where it's active?"*

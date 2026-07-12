@@ -1,5 +1,11 @@
 # Experiments
 
+> **Historical alpha results withdrawn (2026-07-12).** Experiments 01–04 below
+> document the original investigation but their 57–97% and α=0 conclusions
+> are invalid. Corrected evidence is recorded in
+> `../results/alpha-rerun-20260711.md` and
+> `01c_contracted_alpha/results/REPORT.md`.
+
 This directory contains the complete investigation into the Vector Alpha Hypothesis for SDS quantization.
 
 ## Timeline and Results

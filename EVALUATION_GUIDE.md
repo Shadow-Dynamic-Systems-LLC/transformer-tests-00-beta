@@ -1,5 +1,12 @@
 # Evaluation Guide for SDS Quantization
 
+> **Alpha baseline correction (2026-07-12):** Do not use the historical
+> 57–97% or α=0 claims as evaluation priors. Output-weight scaling must include
+> α=1/direct per-channel quantization as its baseline, and contracted-channel
+> alpha must be evaluated on held-out activations. See
+> `results/alpha-rerun-20260711.md` and
+> `experiments/01c_contracted_alpha/results/REPORT.md`.
+
 This guide describes how to evaluate quantization quality and compare the SQ-Split and SQ-Unified scaling families. It expands on the key evaluation questions for the SDS quantization system.
 
 ---

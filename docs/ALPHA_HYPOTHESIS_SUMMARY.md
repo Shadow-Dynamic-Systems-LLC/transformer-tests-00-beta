@@ -1,5 +1,10 @@
 # Alpha Hypothesis Testing: Complete Summary
 
+> **Withdrawn historical summary (2026-07-12).** Its headline improvement and
+> α=0 claims do not survive corrected objectives. See
+> `../results/alpha-rerun-20260711.md` and
+> `../experiments/01c_contracted_alpha/results/REPORT.md`.
+
 ## Original Hypothesis
 
 **"What if alpha is itself a vector and we've been simplifying to a scalar and only seeing a single dimension of where it's active?"**

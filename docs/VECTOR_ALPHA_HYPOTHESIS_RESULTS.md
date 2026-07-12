@@ -1,5 +1,11 @@
 # Vector Alpha Hypothesis: Confirmed and Bounded
 
+> **Withdrawn historical results (2026-07-12).** The objectives used here were
+> contaminated or dimensionally inconsistent. Corrected evidence does not
+> establish a novel vector-alpha advantage. See
+> `../results/alpha-rerun-20260711.md` and
+> `../experiments/01c_contracted_alpha/results/REPORT.md`.
+
 ## Executive Summary
 
 **Hypothesis**: Alpha should be a **vector** (per-channel parameter) rather than a scalar, unlocking a richer optimization landscape.
