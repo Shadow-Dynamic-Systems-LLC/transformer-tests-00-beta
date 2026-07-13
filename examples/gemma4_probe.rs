@@ -1,16 +1,16 @@
 //! Quick smoke-test: open Gemma 4 model directory, inspect header, load one layer.
 //!
 //! Run with:
-//!   cargo run --release --example gemma4_probe
+//!   cargo run --release --example gemma4_probe -- MODEL_DIR
 
 use std::path::Path;
 use sds_quantization::gemma4::Gemma4Loader;
 
 fn main() {
-    let dir = Path::new(
-        "experiments/\
-         gemma-4-19b-a4b-it-REAP-heretic",
-    );
+    let model_dir = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "experiments/gemma-4-E2B-it".to_string());
+    let dir = Path::new(&model_dir);
 
     println!("Opening Gemma 4 model at: {}", dir.display());
 
