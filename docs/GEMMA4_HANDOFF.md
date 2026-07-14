@@ -2,6 +2,14 @@
 
 Last verified: 2026-07-14
 
+## Execution location
+
+Continuation is moving to `the reference Mac` (Apple ARM64 with 64 GB
+unified memory). The `/opt/sds/research` copy is a retained handoff and is not
+expected to be instrumented locally again in the near term. the reference Mac's memory
+is sufficient for the measured 17.31 GiB FP32 text-weight load plus working
+headroom; performance limitations below still apply.
+
 ## Current state
 
 Commit `85ffb0f` added a complete *structural* text path: safetensors

@@ -332,3 +332,13 @@ Tests must pass before merging:
 ```bash
 cargo test && cargo clippy && cargo fmt --check
 ```
+# Surface status (2026-07-14)
+
+Active Gemma 4 buildout and corrected-alpha experiment continuation are moving
+to `the reference Mac` (Apple ARM64, 64 GB unified memory). This copy on
+the research surface is retained as a source/checkpoint handoff and is not
+expected to be instrumented or run again in the near term. Reproducible Linux
+build products and virtual environments were removed before transfer. See
+[`docs/GEMMA4_HANDOFF.md`](docs/GEMMA4_HANDOFF.md) for checkpoint status,
+remaining implementation work, portability evidence, and the transfer
+manifest.
