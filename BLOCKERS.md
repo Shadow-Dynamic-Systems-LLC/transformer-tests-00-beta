@@ -28,13 +28,16 @@ bitplane row misalignment for `in_features % 8 != 0`, Gemma4 GQA head
 mapping / missing RoPE / sliding-window off-by-one, KV-cache per-token
 scale collapse, YaRN placeholder, BitNet decode edge cases).
 
-**Outstanding**: experiments 01–05 and 07 must be re-run with the corrected
-objectives, prior CSV results and report claims re-derived or withdrawn.
-The standalone Rust experiment files (`experiments/01_vector_alpha/*.rs`,
-`experiments/02_dimensionality/*.rs`) additionally mix per-in-channel
-activation scaling with per-out-channel weight scaling (product not
-preserved) and need a design decision, not just a patch. Gemma4 remains
-scaffolding (no end-to-end model wiring; router scales loaded but unused).
+**Outstanding**: the historical results have been withdrawn or superseded by
+the corrected reruns recorded in `results/alpha-rerun-20260711.md` and
+`experiments/01c_contracted_alpha/results/REPORT.md`. The standalone Rust
+experiment files (`experiments/01_vector_alpha/*.rs`,
+`experiments/02_dimensionality/*.rs`) still mix per-in-channel activation
+scaling with per-out-channel weight scaling (product not preserved) and need
+a design decision, not just a patch. Gemma 4 now has end-to-end text wiring
+and working MoE scale use, but the real E2B checkpoint exposed dense-model,
+Per-Layer Embedding, attention/RoPE, and checkpoint-validation gaps. See
+`docs/GEMMA4_HANDOFF.md` for the tested status and ordered completion plan.
 
 ---
 
