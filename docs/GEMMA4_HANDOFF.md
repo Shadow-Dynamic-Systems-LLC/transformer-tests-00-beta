@@ -91,9 +91,10 @@ Transformers' `modeling_gemma4.py`:
 2. Add a real incremental decode path with a KV cache. Current generation
    recomputes the full sequence for every token.
 3. Stream or memory-map layers, retain BF16 where possible, or quantize on
-   load. The current loader converts the roughly 10.2 GB BF16 checkpoint to
-   roughly 20.5 GB FP32 resident weights before accounting for embeddings,
-   activations, and temporary matrices.
+   load. Header accounting shows 8.66 GiB of text tensors, which the current
+   loader expands to about 17.31 GiB of resident FP32 arrays before
+   activations and temporary matrices. Vision/audio tensors are not loaded by
+   the text path.
 4. Add ARM64 NEON or an optimized matrix backend if Apple execution is more
    than a correctness target.
 5. Multimodal vision/audio wiring remains out of scope for the text-first
