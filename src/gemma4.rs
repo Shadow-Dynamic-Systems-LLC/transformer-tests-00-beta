@@ -44,7 +44,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use ndarray::{Array1, Array2};
+use ndarray::{s, Array1, Array2};
 use serde_json::Value;
 
 use crate::moe::{MoeExpert, MoeRouter, MoeSparseFFN};
@@ -58,7 +58,7 @@ use crate::weight_loader::LoadError;
 // ============================================================================
 
 /// Attention pattern for a transformer layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LayerType {
     /// Sliding-window local attention (window size = 1024 for Gemma 4).
     SlidingAttention,
@@ -71,6 +71,61 @@ pub enum LayerType {
 // ============================================================================
 
 /// Configuration for the Gemma 4 text decoder.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Gemma4Activation {
+    Silu,
+    GeluPytorchTanh,
+}
+
+impl Gemma4Activation {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "silu" => Some(Self::Silu),
+            "gelu_pytorch_tanh" => Some(Self::GeluPytorchTanh),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Gemma4RopeConfig {
+    pub theta: f32,
+    pub partial_rotary_factor: f32,
+    /// HF `rope_type == "proportional"`: rotate `partial_dim` dims but compute
+    /// inverse frequencies against the full `head_dim`. Gemma4 full-attention
+    /// layers use this; sliding-attention layers use the default (`false`).
+    pub proportional: bool,
+}
+
+impl Gemma4RopeConfig {
+    pub fn full_default() -> Self {
+        Self {
+            theta: 1_000_000.0,
+            partial_rotary_factor: 0.25,
+            proportional: true,
+        }
+    }
+
+    pub fn new(theta: f32, partial_rotary_factor: f32) -> Self {
+        Self {
+            theta,
+            partial_rotary_factor: partial_rotary_factor.clamp(0.0, 1.0),
+            proportional: false,
+        }
+    }
+
+    pub fn partial_dim(&self, head_dim: usize) -> usize {
+        let mut partial = (head_dim as f32 * self.partial_rotary_factor).floor() as usize;
+        if partial == 0 {
+            return 0;
+        }
+        if !partial.is_multiple_of(2) {
+            partial -= 1;
+        }
+        partial.min(head_dim)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Gemma4TextConfig {
     pub hidden_size: usize,
@@ -84,15 +139,24 @@ pub struct Gemma4TextConfig {
     pub global_head_dim: usize,
     pub intermediate_size: usize,
     pub moe_intermediate_size: usize,
+    pub hidden_size_per_layer_input: usize,
     pub num_experts: usize,
     pub top_k_experts: usize,
+    pub enable_moe_block: bool,
+    pub attention_k_eq_v: bool,
+    pub hidden_activation: Gemma4Activation,
+    pub num_kv_shared_layers: usize,
+    pub use_double_wide_mlp: bool,
+    pub final_logit_softcap: Option<f32>,
     /// Sliding-window size (tokens).
     pub sliding_window: usize,
     pub rms_norm_eps: f32,
-    /// RoPE base frequency (theta). Defaults to 10000.0 when absent
-    /// from `config.json`.
+    /// Legacy RoPE base frequency (kept for compatibility).
     pub rope_theta: f32,
+    pub sliding_rope: Gemma4RopeConfig,
+    pub full_rope: Gemma4RopeConfig,
     pub layer_types: Vec<LayerType>,
+    pub vocab_size_per_layer_input: usize,
     pub vocab_size: usize,
     pub tie_word_embeddings: bool,
 }
@@ -121,7 +185,7 @@ impl Gemma4Config {
         let root: Value =
             serde_json::from_str(json).map_err(|e| format!("JSON parse error: {}", e))?;
 
-        let num_experts = Self::parse_usize(&root, "num_experts")?;
+        let num_experts = Self::parse_optional_usize(&root, "num_experts")?.unwrap_or(0);
 
         let tc = root
             .get("text_config")
@@ -131,15 +195,46 @@ impl Gemma4Config {
         let num_hidden_layers = Self::parse_usize(tc, "num_hidden_layers")?;
         let num_attention_heads = Self::parse_usize(tc, "num_attention_heads")?;
         let num_key_value_heads = Self::parse_usize(tc, "num_key_value_heads")?;
-        let num_global_key_value_heads = Self::parse_usize(tc, "num_global_key_value_heads")?;
+        let num_global_key_value_heads =
+            Self::parse_optional_usize(tc, "num_global_key_value_heads")?
+                .unwrap_or(num_key_value_heads);
         let head_dim = Self::parse_usize(tc, "head_dim")?;
         let global_head_dim = Self::parse_usize(tc, "global_head_dim")?;
         let intermediate_size = Self::parse_usize(tc, "intermediate_size")?;
-        let moe_intermediate_size = Self::parse_usize(tc, "moe_intermediate_size")?;
-        let text_num_experts = Self::parse_usize(tc, "num_experts")?;
-        let top_k_experts = Self::parse_usize(tc, "top_k_experts")?;
+        let moe_intermediate_size = if tc.get("moe_intermediate_size").is_some() {
+            Self::parse_optional_usize(tc, "moe_intermediate_size")?
+        } else {
+            Self::parse_optional_usize(tc, "expert_intermediate_size")?
+        }
+        .unwrap_or(0);
+        let text_num_experts = Self::parse_optional_usize(tc, "num_experts")?.unwrap_or(0);
+        let top_k_experts = Self::parse_optional_usize(tc, "top_k_experts")?.unwrap_or(0);
         let sliding_window = Self::parse_usize(tc, "sliding_window")?;
         let vocab_size = Self::parse_usize(tc, "vocab_size")?;
+        let vocab_size_per_layer_input =
+            Self::parse_optional_usize(tc, "vocab_size_per_layer_input")?.unwrap_or(vocab_size);
+        let attention_k_eq_v = tc
+            .get("attention_k_eq_v")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let use_double_wide_mlp = tc
+            .get("use_double_wide_mlp")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let hidden_size_per_layer_input =
+            Self::parse_optional_usize(tc, "hidden_size_per_layer_input")?.unwrap_or(hidden_size);
+        let num_kv_shared_layers =
+            Self::parse_optional_usize(tc, "num_kv_shared_layers")?.unwrap_or(0);
+        let final_logit_softcap = Self::parse_optional_f32(tc, "final_logit_softcapping")?;
+        let enable_moe_block = tc
+            .get("enable_moe_block")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let hidden_activation = tc
+            .get("hidden_activation")
+            .and_then(|v| v.as_str())
+            .and_then(Gemma4Activation::parse)
+            .unwrap_or(Gemma4Activation::Silu);
 
         let rms_norm_eps = tc
             .get("rms_norm_eps")
@@ -155,6 +250,16 @@ impl Gemma4Config {
             .get("rope_theta")
             .and_then(|v| v.as_f64())
             .unwrap_or(10000.0) as f32;
+
+        let rope_parameters = tc.get("rope_parameters");
+        let sliding_rope = Self::parse_rope_section(
+            rope_parameters.and_then(|v| v.get("sliding_attention")),
+            Gemma4RopeConfig::new(rope_theta, 1.0),
+        );
+        let full_rope = Self::parse_rope_section(
+            rope_parameters.and_then(|v| v.get("full_attention")),
+            Gemma4RopeConfig::full_default(),
+        );
 
         let layer_types_raw = tc
             .get("layer_types")
@@ -176,6 +281,14 @@ impl Gemma4Config {
             })
             .collect::<Result<Vec<_>, String>>()?;
 
+        if layer_types.len() != num_hidden_layers {
+            return Err(format!(
+                "layer_types length {} does not match num_hidden_layers {}",
+                layer_types.len(),
+                num_hidden_layers
+            ));
+        }
+
         Ok(Self {
             text_config: Gemma4TextConfig {
                 hidden_size,
@@ -187,16 +300,30 @@ impl Gemma4Config {
                 global_head_dim,
                 intermediate_size,
                 moe_intermediate_size,
-                num_experts: text_num_experts,
-                top_k_experts,
+                hidden_size_per_layer_input,
+                num_experts: if enable_moe_block {
+                    text_num_experts
+                } else {
+                    0
+                },
+                top_k_experts: if enable_moe_block { top_k_experts } else { 0 },
+                enable_moe_block,
+                attention_k_eq_v,
+                hidden_activation,
+                num_kv_shared_layers,
+                use_double_wide_mlp,
+                final_logit_softcap,
                 sliding_window,
                 rms_norm_eps,
                 rope_theta,
+                sliding_rope,
+                full_rope,
                 layer_types,
+                vocab_size_per_layer_input,
                 vocab_size,
                 tie_word_embeddings,
             },
-            num_experts,
+            num_experts: if enable_moe_block { num_experts } else { 0 },
         })
     }
 
@@ -216,6 +343,115 @@ impl Gemma4Config {
             .and_then(|v| v.as_u64())
             .map(|v| v as usize)
             .ok_or_else(|| format!("missing or non-integer field: {}", field))
+    }
+
+    fn parse_optional_usize(obj: &Value, field: &str) -> Result<Option<usize>, String> {
+        match obj.get(field) {
+            None => Ok(None),
+            Some(v) if v.is_null() => Ok(None),
+            Some(v) => v
+                .as_u64()
+                .map(|value| Some(value as usize))
+                .ok_or_else(|| format!("non-integer field: {}", field)),
+        }
+    }
+
+    fn parse_optional_f32(obj: &Value, field: &str) -> Result<Option<f32>, String> {
+        match obj.get(field) {
+            None => Ok(None),
+            Some(v) if v.is_null() => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .map(|value| Some(value as f32))
+                .ok_or_else(|| format!("non-numeric field: {}", field)),
+        }
+    }
+
+    fn parse_rope_section(section: Option<&Value>, fallback: Gemma4RopeConfig) -> Gemma4RopeConfig {
+        let mut out = fallback;
+        let Some(section) = section else {
+            return out;
+        };
+
+        if let Some(theta) = section
+            .get("theta")
+            .and_then(|v| v.as_f64())
+            .or_else(|| section.get("rope_theta").and_then(|v| v.as_f64()))
+        {
+            out.theta = theta as f32;
+        }
+        if let Some(partial) = section
+            .get("partial_rotary_factor")
+            .and_then(|v| v.as_f64())
+            .or_else(|| section.get("factor").and_then(|v| v.as_f64()))
+        {
+            out.partial_rotary_factor = partial as f32;
+        }
+        if let Some(rope_type) = section.get("rope_type").and_then(|v| v.as_str()) {
+            out.proportional = rope_type == "proportional";
+        }
+
+        out.partial_rotary_factor = out.partial_rotary_factor.clamp(0.0, 1.0);
+        out
+    }
+}
+
+impl Gemma4TextConfig {
+    pub fn first_kv_shared_layer_idx(&self) -> usize {
+        self.num_hidden_layers
+            .saturating_sub(self.num_kv_shared_layers)
+    }
+
+    pub fn is_kv_shared_layer(&self, layer_idx: usize) -> bool {
+        let first = self.first_kv_shared_layer_idx();
+        layer_idx >= first && first > 0
+    }
+
+    pub fn should_store_full_length_kv(&self, layer_idx: usize, layer_type: LayerType) -> bool {
+        let first = self.first_kv_shared_layer_idx();
+        if self.is_kv_shared_layer(layer_idx) || first == 0 {
+            return false;
+        }
+
+        let prev_layer_types = &self.layer_types[..first.min(self.layer_types.len())];
+        let last_idx = prev_layer_types
+            .iter()
+            .rev()
+            .position(|&other_type| other_type == layer_type)
+            .map(|offset| prev_layer_types.len() - 1 - offset);
+
+        matches!(last_idx, Some(idx) if layer_idx == idx)
+    }
+
+    pub fn mlp_intermediate_size(&self, layer_idx: usize) -> usize {
+        if self.use_double_wide_mlp && self.is_kv_shared_layer(layer_idx) {
+            self.intermediate_size * 2
+        } else {
+            self.intermediate_size
+        }
+    }
+
+    pub fn attention_dims(&self, layer_type: LayerType) -> (usize, usize, usize) {
+        match layer_type {
+            LayerType::SlidingAttention => (
+                self.num_attention_heads,
+                self.num_key_value_heads,
+                self.head_dim,
+            ),
+            LayerType::FullAttention => {
+                let use_alternative_attention = self.attention_k_eq_v;
+                let num_key_value_heads = if use_alternative_attention {
+                    self.num_global_key_value_heads
+                } else {
+                    self.num_key_value_heads
+                };
+                (
+                    self.num_attention_heads,
+                    num_key_value_heads,
+                    self.global_head_dim,
+                )
+            }
+        }
     }
 }
 
@@ -245,9 +481,9 @@ pub struct Gemma4LayerWeights {
     pub post_attention_layernorm: Array1<f32>,
     pub pre_ffn_norm: Array1<f32>,
     pub post_ffn_norm: Array1<f32>,
-    pub pre_ffn_norm_2: Array1<f32>,
-    pub post_ffn_norm_1: Array1<f32>,
-    pub post_ffn_norm_2: Array1<f32>,
+    pub pre_ffn_norm_2: Option<Array1<f32>>,
+    pub post_ffn_norm_1: Option<Array1<f32>>,
+    pub post_ffn_norm_2: Option<Array1<f32>>,
 
     // Shared dense MLP (always active)
     pub mlp_gate: Array2<f32>,
@@ -256,20 +492,37 @@ pub struct Gemma4LayerWeights {
 
     // MoE sparse path
     /// Router projection [n_experts, hidden_size]
-    pub router_proj: Array2<f32>,
+    pub router_proj: Option<Array2<f32>>,
     /// Router input scale [hidden_size]
-    pub router_scale: Array1<f32>,
+    pub router_scale: Option<Array1<f32>>,
     /// Per-expert output scale [n_experts]
-    pub per_expert_scale: Array1<f32>,
+    pub per_expert_scale: Option<Array1<f32>>,
     /// Stacked gate+up projections [n_experts, 2*moe_intermediate, hidden_size]
     /// Stored as [n_experts, 2*moe_intermediate * hidden_size] (flattened inner dims).
     /// Split at row `moe_intermediate` per expert to obtain gate and up.
-    pub experts_gate_up: Array2<f32>,
+    pub experts_gate_up: Option<Array2<f32>>,
     /// Stacked down projections [n_experts, hidden_size * moe_intermediate]
-    pub experts_down: Array2<f32>,
+    pub experts_down: Option<Array2<f32>>,
+
+    // Per-layer embedding branch
+    pub per_layer_input_gate: Option<Array2<f32>>,
+    pub per_layer_projection: Option<Array2<f32>>,
+    pub post_per_layer_input_norm: Option<Array1<f32>>,
+
+    // Cross-layer KV sharing
+    pub is_kv_shared_layer: bool,
+    pub store_full_length_kv: bool,
 }
 
 impl Gemma4LayerWeights {
+    pub fn has_sparse_ffn(&self) -> bool {
+        self.router_proj.is_some()
+            && self.router_scale.is_some()
+            && self.per_expert_scale.is_some()
+            && self.experts_gate_up.is_some()
+            && self.experts_down.is_some()
+    }
+
     /// Split `experts_gate_up` into per-expert (gate, up) weight pairs.
     ///
     /// `experts_gate_up` was stored with shape `[n_experts, 2*moe_intermediate * hidden]`
@@ -282,23 +535,27 @@ impl Gemma4LayerWeights {
         n_experts: usize,
         moe_intermediate: usize,
         hidden: usize,
-    ) -> Vec<(Array2<f32>, Array2<f32>)> {
-        let cols = self.experts_gate_up.ncols(); // 2*moe_intermediate * hidden
+    ) -> Option<Vec<(Array2<f32>, Array2<f32>)>> {
+        let experts_gate_up = self.experts_gate_up.as_ref()?;
+        let cols = experts_gate_up.ncols(); // 2*moe_intermediate * hidden
         assert_eq!(cols, 2 * moe_intermediate * hidden);
 
-        (0..n_experts)
-            .map(|e| {
-                let row = self.experts_gate_up.row(e);
-                let gate_flat = row.slice(ndarray::s![..moe_intermediate * hidden]);
-                let up_flat = row.slice(ndarray::s![moe_intermediate * hidden..]);
+        Some(
+            (0..n_experts)
+                .map(|e| {
+                    let row = experts_gate_up.row(e);
+                    let gate_flat = row.slice(ndarray::s![..moe_intermediate * hidden]);
+                    let up_flat = row.slice(ndarray::s![moe_intermediate * hidden..]);
 
-                let gate = Array2::from_shape_vec((moe_intermediate, hidden), gate_flat.to_vec())
-                    .expect("gate reshape");
-                let up = Array2::from_shape_vec((moe_intermediate, hidden), up_flat.to_vec())
-                    .expect("up reshape");
-                (gate, up)
-            })
-            .collect()
+                    let gate =
+                        Array2::from_shape_vec((moe_intermediate, hidden), gate_flat.to_vec())
+                            .expect("gate reshape");
+                    let up = Array2::from_shape_vec((moe_intermediate, hidden), up_flat.to_vec())
+                        .expect("up reshape");
+                    (gate, up)
+                })
+                .collect(),
+        )
     }
 
     /// Split `experts_down` into per-expert down weight matrices.
@@ -312,17 +569,20 @@ impl Gemma4LayerWeights {
         n_experts: usize,
         moe_intermediate: usize,
         hidden: usize,
-    ) -> Vec<Array2<f32>> {
-        let cols = self.experts_down.ncols(); // hidden * moe_intermediate
+    ) -> Option<Vec<Array2<f32>>> {
+        let experts_down = self.experts_down.as_ref()?;
+        let cols = experts_down.ncols(); // hidden * moe_intermediate
         assert_eq!(cols, hidden * moe_intermediate);
 
-        (0..n_experts)
-            .map(|e| {
-                let row = self.experts_down.row(e);
-                Array2::from_shape_vec((hidden, moe_intermediate), row.to_vec())
-                    .expect("down reshape")
-            })
-            .collect()
+        Some(
+            (0..n_experts)
+                .map(|e| {
+                    let row = experts_down.row(e);
+                    Array2::from_shape_vec((hidden, moe_intermediate), row.to_vec())
+                        .expect("down reshape")
+                })
+                .collect(),
+        )
     }
 }
 
@@ -369,6 +629,9 @@ pub struct Gemma4Block {
     rms_norm_eps: f32,
     layer_scalar: f32,
 
+    is_kv_shared_layer: bool,
+    store_full_length_kv: bool,
+
     // Attention weights
     q_proj: Array2<f32>,
     k_proj: Array2<f32>,
@@ -382,9 +645,9 @@ pub struct Gemma4Block {
     post_attention_layernorm: RMSNorm,
     pre_ffn_norm: RMSNorm,
     post_ffn_norm: RMSNorm,
-    pre_ffn_norm_2: RMSNorm,
-    post_ffn_norm_1: RMSNorm,
-    post_ffn_norm_2: RMSNorm,
+    pre_ffn_norm_2: Option<RMSNorm>,
+    post_ffn_norm_1: Option<RMSNorm>,
+    post_ffn_norm_2: Option<RMSNorm>,
 
     // Shared dense MLP
     mlp_gate: Array2<f32>,
@@ -392,7 +655,15 @@ pub struct Gemma4Block {
     mlp_down: Array2<f32>,
 
     // MoE sparse FFN
-    moe: MoeSparseFFN,
+    moe: Option<MoeSparseFFN>,
+
+    // Per-layer embedding branch
+    per_layer_input_gate: Option<Array2<f32>>,
+    per_layer_projection: Option<Array2<f32>>,
+    post_per_layer_input_norm: Option<RMSNorm>,
+
+    activation: Gemma4Activation,
+    rope_apply_dim: usize,
 
     // Rotary position embeddings (cos/sin cache sized to this layer's head_dim)
     rope_cache: RoPECache,
@@ -407,47 +678,62 @@ impl Gemma4Block {
         let hidden_size = cfg.hidden_size;
         let rms_norm_eps = cfg.rms_norm_eps;
 
+        let is_kv_shared_layer = weights.is_kv_shared_layer;
+        let store_full_length_kv = weights.store_full_length_kv;
+
         // Choose n_heads/head_dim based on layer type
-        let (n_heads, n_kv_heads, head_dim) = match weights.layer_type {
-            LayerType::SlidingAttention => (
-                cfg.num_attention_heads,
-                cfg.num_key_value_heads,
-                cfg.head_dim,
-            ),
-            LayerType::FullAttention => (
-                cfg.num_attention_heads,
-                cfg.num_global_key_value_heads,
-                cfg.global_head_dim,
-            ),
-        };
+        let (n_heads, n_kv_heads, head_dim) = cfg.attention_dims(weights.layer_type);
 
         let sliding_window = match weights.layer_type {
             LayerType::SlidingAttention => Some(cfg.sliding_window),
             LayerType::FullAttention => None,
         };
 
-        let rope_cfg = RoPEConfig::new(cfg.rope_theta, head_dim, GEMMA4_ROPE_MAX_SEQ_LEN);
+        let g4_rope = match weights.layer_type {
+            LayerType::SlidingAttention => cfg.sliding_rope.clone(),
+            LayerType::FullAttention => cfg.full_rope.clone(),
+        };
+        let partial_dim = g4_rope.partial_dim(head_dim);
+        // HF applies RoPE over the FULL head_dim with rotate_half pairing (i, i+head_dim/2),
+        // expressing partial rotation by zero-padding inv_freq beyond `partial_dim/2` pairs
+        // rather than rotating a contiguous prefix. Proportional layers derive frequencies
+        // from the full head_dim (`_compute_proportional_rope_parameters`); since the
+        // rotation width here is the full head_dim, the exponent denominator is head_dim
+        // in both cases and only the count of non-zero frequency pairs differs.
+        let (rope_apply_dim, rotary_pairs) = if g4_rope.proportional {
+            (head_dim, partial_dim / 2)
+        } else {
+            (partial_dim, partial_dim / 2)
+        };
+        let rope_cfg = RoPEConfig::new(g4_rope.theta, rope_apply_dim, GEMMA4_ROPE_MAX_SEQ_LEN)
+            .with_rotary_pairs(rotary_pairs);
         let rope_cache = RoPECache::new(&rope_cfg);
 
-        // Create MoE sparse FFN first (since it needs to borrow weights)
-        let pairs =
-            weights.split_experts_gate_up(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
-        let downs =
-            weights.split_experts_down(cfg.num_experts, cfg.moe_intermediate_size, hidden_size);
-        let experts: Vec<MoeExpert> = pairs
-            .into_iter()
-            .zip(downs)
-            .map(|((gate, up), down)| MoeExpert::new(gate, up, down))
-            .collect();
-        let router = MoeRouter::new(weights.router_proj.clone());
-        let moe = MoeSparseFFN::new_gemma4(
-            router,
-            experts,
-            cfg.top_k_experts,
-            weights.router_scale.clone(),
-            weights.per_expert_scale.clone(),
-            rms_norm_eps,
-        );
+        // Create optional MoE sparse FFN.
+        let moe = if cfg.enable_moe_block && weights.has_sparse_ffn() {
+            let pairs = weights
+                .split_experts_gate_up(cfg.num_experts, cfg.moe_intermediate_size, hidden_size)
+                .unwrap();
+            let downs = weights
+                .split_experts_down(cfg.num_experts, cfg.moe_intermediate_size, hidden_size)
+                .unwrap();
+            let experts: Vec<MoeExpert> = pairs
+                .into_iter()
+                .zip(downs)
+                .map(|((gate, up), down)| MoeExpert::new(gate, up, down))
+                .collect();
+            let router = MoeRouter::new(weights.router_proj.unwrap());
+            Some(MoeSparseFFN::new_gemma4(
+                router,
+                experts,
+                cfg.top_k_experts,
+                weights.router_scale.unwrap(),
+                weights.per_expert_scale.unwrap(),
+                rms_norm_eps,
+            ))
+        } else {
+            None
+        };
 
         // Create normalization layers
         let input_layernorm = RMSNorm::new(weights.input_layernorm.clone(), rms_norm_eps);
@@ -455,9 +741,24 @@ impl Gemma4Block {
             RMSNorm::new(weights.post_attention_layernorm.clone(), rms_norm_eps);
         let pre_ffn_norm = RMSNorm::new(weights.pre_ffn_norm.clone(), rms_norm_eps);
         let post_ffn_norm = RMSNorm::new(weights.post_ffn_norm.clone(), rms_norm_eps);
-        let pre_ffn_norm_2 = RMSNorm::new(weights.pre_ffn_norm_2.clone(), rms_norm_eps);
-        let post_ffn_norm_1 = RMSNorm::new(weights.post_ffn_norm_1.clone(), rms_norm_eps);
-        let post_ffn_norm_2 = RMSNorm::new(weights.post_ffn_norm_2.clone(), rms_norm_eps);
+        let pre_ffn_norm_2 = weights
+            .pre_ffn_norm_2
+            .map(|w| RMSNorm::new(w, rms_norm_eps));
+        // HF applies `post_feedforward_layernorm_1` only inside the MoE branch,
+        // so a dense (non-MoE) block must not retain it even if one is supplied.
+        let post_ffn_norm_1 = if moe.is_some() {
+            weights
+                .post_ffn_norm_1
+                .map(|w| RMSNorm::new(w, rms_norm_eps))
+        } else {
+            None
+        };
+        let post_ffn_norm_2 = weights
+            .post_ffn_norm_2
+            .map(|w| RMSNorm::new(w, rms_norm_eps));
+        let post_per_layer_input_norm = weights
+            .post_per_layer_input_norm
+            .map(|w| RMSNorm::new(w, rms_norm_eps));
 
         Self {
             layer_idx: weights.layer_idx,
@@ -469,6 +770,8 @@ impl Gemma4Block {
             sliding_window,
             rms_norm_eps,
             layer_scalar: weights.layer_scalar,
+            is_kv_shared_layer,
+            store_full_length_kv,
             q_proj: weights.q_proj,
             k_proj: weights.k_proj,
             v_proj: weights.v_proj,
@@ -482,10 +785,15 @@ impl Gemma4Block {
             pre_ffn_norm_2,
             post_ffn_norm_1,
             post_ffn_norm_2,
+            per_layer_input_gate: weights.per_layer_input_gate,
+            per_layer_projection: weights.per_layer_projection,
+            post_per_layer_input_norm,
             mlp_gate: weights.mlp_gate,
             mlp_up: weights.mlp_up,
             mlp_down: weights.mlp_down,
             moe,
+            activation: cfg.hidden_activation.clone(),
+            rope_apply_dim,
             rope_cache,
         }
     }
@@ -498,48 +806,113 @@ impl Gemma4Block {
     /// # Returns
     /// Output tensor `[seq_len, hidden_size]`
     pub fn forward(&self, input: &Array2<f32>) -> Array2<f32> {
+        self.forward_with_context(input, None, &mut HashMap::new())
+    }
+
+    /// Forward pass with per-layer context inputs and shared KV states.
+    pub fn forward_with_context(
+        &self,
+        input: &Array2<f32>,
+        per_layer_input: Option<&Array2<f32>>,
+        shared_kv_states: &mut HashMap<LayerType, (Array2<f32>, Array2<f32>)>,
+    ) -> Array2<f32> {
         let mut x = input.clone();
 
         // 1. Attention sub-block
         let x_norm = self.input_layernorm.forward(&x);
-        let mut attn_out = self.attention_forward(&x_norm);
+        let mut attn_out = self.attention_forward(&x_norm, shared_kv_states);
         attn_out = self.post_attention_layernorm.forward(&attn_out);
         x = x + attn_out;
 
         // 2. Dual FFN with the reference residual/norm order.
         let residual = x.clone();
         let shared_in = self.pre_ffn_norm.forward(&x);
-        let mut shared_out = self.gated_silu_ffn(&shared_in);
-        shared_out = self.post_ffn_norm_1.forward(&shared_out);
+        let mut shared_out = self.gated_mlp_ffn(&shared_in);
+        if let Some(norm) = &self.post_ffn_norm_1 {
+            shared_out = norm.forward(&shared_out);
+        }
 
-        let moe_in = self.pre_ffn_norm_2.forward(&residual);
-        let mut moe_out = self.moe.forward(&moe_in);
-        moe_out = self.post_ffn_norm_2.forward(&moe_out);
+        let mut combined = shared_out;
+        if let Some(moe) = &self.moe {
+            if let Some(pre_norm_2) = &self.pre_ffn_norm_2 {
+                let moe_in = pre_norm_2.forward(&residual);
+                let mut moe_out = moe.forward(&moe_in);
+                if let Some(post_norm_2) = &self.post_ffn_norm_2 {
+                    moe_out = post_norm_2.forward(&moe_out);
+                }
+                combined += &moe_out;
+            }
+        }
 
-        let combined = self.post_ffn_norm.forward(&(shared_out + moe_out));
-        (residual + combined) * self.layer_scalar
+        let combined = self.post_ffn_norm.forward(&combined);
+        let mut combined = residual.clone() + combined;
+
+        if let (Some(gate), Some(proj), Some(norm), Some(per_layer_input)) = (
+            &self.per_layer_input_gate,
+            &self.per_layer_projection,
+            &self.post_per_layer_input_norm,
+            per_layer_input,
+        ) {
+            if per_layer_input.ncols() == gate.nrows() {
+                // HF feeds the full post-FFN layer output (`combined`) to the PLE
+                // gate, not the pre-FFN residual.
+                let mut ple = combined.dot(&gate.t());
+                ple.mapv_inplace(|value| self.apply_activation(value));
+                ple = &ple * per_layer_input;
+                ple = ple.dot(&proj.t());
+                ple = norm.forward(&ple);
+                combined += &ple;
+            }
+        }
+
+        combined * self.layer_scalar
     }
 
     /// Multi-head attention forward pass (FP32 implementation).
-    fn attention_forward(&self, x_norm: &Array2<f32>) -> Array2<f32> {
+    fn attention_forward(
+        &self,
+        x_norm: &Array2<f32>,
+        shared_kv_states: &mut HashMap<LayerType, (Array2<f32>, Array2<f32>)>,
+    ) -> Array2<f32> {
         let seq_len = x_norm.nrows();
 
         // Compute Q, K, V projections
         let q = x_norm.dot(&self.q_proj.t()); // [seq, n_heads * head_dim]
-        let k = x_norm.dot(&self.k_proj.t()); // [seq, n_kv_heads * head_dim]
-        let v = match &self.v_proj {
-            Some(v_proj) => x_norm.dot(&v_proj.t()), // [seq, n_kv_heads * head_dim]
-            None => k.clone(),                       // For FullAttention: K = V
+        let positions: Vec<usize> = (0..seq_len).collect();
+        let q = self.apply_qk_norm(&q, &self.q_norm);
+        let q = self.apply_rope_per_head(&q, self.n_heads, &positions);
+
+        let (k, v) = if self.is_kv_shared_layer {
+            if let Some((shared_k, shared_v)) = shared_kv_states.get(&self.layer_type) {
+                (shared_k.clone(), shared_v.clone())
+            } else {
+                let raw_k = x_norm.dot(&self.k_proj.t());
+                let raw_v = match &self.v_proj {
+                    Some(v_proj) => x_norm.dot(&v_proj.t()),
+                    None => raw_k.clone(),
+                };
+                let k = self.apply_qk_norm(&raw_k, &self.k_norm);
+                let k = self.apply_rope_per_head(&k, self.n_kv_heads, &positions);
+                let v = self.apply_rms_norm_no_scale(&raw_v);
+                (k, v)
+            }
+        } else {
+            let raw_k = x_norm.dot(&self.k_proj.t());
+            let raw_v = match &self.v_proj {
+                Some(v_proj) => x_norm.dot(&v_proj.t()),
+                None => raw_k.clone(),
+            };
+            let k = self.apply_qk_norm(&raw_k, &self.k_norm);
+            let k = self.apply_rope_per_head(&k, self.n_kv_heads, &positions);
+            let v = self.apply_rms_norm_no_scale(&raw_v);
+            if self.store_full_length_kv {
+                shared_kv_states.insert(self.layer_type, (k.clone(), v.clone()));
+            }
+
+            (k, v)
         };
 
-        // Apply Q/K normalization
-        let q = self.apply_qk_norm(&q, &self.q_norm);
-        let k = self.apply_qk_norm(&k, &self.k_norm);
-
-        // Apply rotary position embeddings to Q and K (per head)
-        let positions: Vec<usize> = (0..seq_len).collect();
-        let q = self.apply_rope_per_head(&q, self.n_heads, &positions);
-        let k = self.apply_rope_per_head(&k, self.n_kv_heads, &positions);
+        // k and v are already rotated and ready for attention.
 
         // Reshape for attention computation
         // Q: [seq, n_heads, head_dim]
@@ -576,15 +949,23 @@ impl Gemma4Block {
         n_heads: usize,
         positions: &[usize],
     ) -> Array2<f32> {
+        if self.rope_apply_dim == 0 {
+            return x.clone();
+        }
+
         let mut output = x.clone();
         for h in 0..n_heads {
             let start = h * self.head_dim;
             let end = start + self.head_dim;
-            let head = x.slice(ndarray::s![.., start..end]).to_owned();
-            let rotated = self.rope_cache.apply_2d(&head, positions);
-            output
-                .slice_mut(ndarray::s![.., start..end])
-                .assign(&rotated);
+            let mut head = x.slice(ndarray::s![.., start..end]).to_owned();
+            let partial = head.slice(s![.., 0..self.rope_apply_dim]).to_owned();
+            let rotated = self.rope_cache.apply_2d(&partial, positions);
+            for t in 0..head.nrows() {
+                for d in 0..self.rope_apply_dim {
+                    head[[t, d]] = rotated[[t, d]];
+                }
+            }
+            output.slice_mut(ndarray::s![.., start..end]).assign(&head);
         }
         output
     }
@@ -618,6 +999,33 @@ impl Gemma4Block {
         output
     }
 
+    /// Apply Gemma4 value RMS normalization (no affine scale) to attention projections.
+    fn apply_rms_norm_no_scale(&self, qk: &Array2<f32>) -> Array2<f32> {
+        let seq_len = qk.nrows();
+        let head_dim = self.head_dim;
+        let n_heads = qk.ncols() / head_dim;
+        let mut output = Array2::zeros(qk.dim());
+
+        for h in 0..n_heads {
+            let start = h * head_dim;
+            let end = start + head_dim;
+
+            for s in 0..seq_len {
+                let mut rms = 0.0f32;
+                for d in start..end {
+                    rms += qk[[s, d]] * qk[[s, d]];
+                }
+                rms = (rms / head_dim as f32 + self.rms_norm_eps).sqrt();
+
+                for d in start..end {
+                    output[[s, d]] = qk[[s, d]] / rms;
+                }
+            }
+        }
+
+        output
+    }
+
     /// Scaled dot-product attention with optional sliding window mask.
     fn scaled_dot_product_attention(
         &self,
@@ -628,7 +1036,10 @@ impl Gemma4Block {
         let _seq_len = q.nrows();
         let total_dim = q.ncols();
         let head_dim = total_dim / self.n_heads;
-        let scale = 1.0 / (head_dim as f32).sqrt();
+        // Gemma4 uses attention scaling = 1.0 (HF `Gemma4TextAttention.scaling = 1.0`).
+        // The score scale is instead absorbed by the per-head q_norm/k_norm RMSNorms,
+        // so applying the classic 1/sqrt(head_dim) here would over-flatten the softmax.
+        let scale = 1.0;
 
         // Process each head independently
         let mut outputs = Vec::with_capacity(self.n_heads);
@@ -690,11 +1101,19 @@ impl Gemma4Block {
         masked
     }
 
-    /// Gated SiLU FFN: down_proj(silu(gate_proj(x)) * up_proj(x))
-    fn gated_silu_ffn(&self, x: &Array2<f32>) -> Array2<f32> {
-        let gate_val = x.dot(&self.mlp_gate.t()).mapv(silu);
+    /// Gated FFN: down_proj(activation(gate_proj(x)) * up_proj(x))
+    fn gated_mlp_ffn(&self, x: &Array2<f32>) -> Array2<f32> {
+        let mut gate_val = x.dot(&self.mlp_gate.t());
+        gate_val.mapv_inplace(|value| self.apply_activation(value));
         let up_val = x.dot(&self.mlp_up.t());
         (gate_val * up_val).dot(&self.mlp_down.t())
+    }
+
+    fn apply_activation(&self, value: f32) -> f32 {
+        match self.activation {
+            Gemma4Activation::Silu => silu(value),
+            Gemma4Activation::GeluPytorchTanh => gelu_pytorch_tanh(value),
+        }
     }
 
     // Accessor methods
@@ -719,6 +1138,12 @@ impl Gemma4Block {
 #[inline]
 fn silu(x: f32) -> f32 {
     x / (1.0 + (-x).exp())
+}
+
+#[inline]
+fn gelu_pytorch_tanh(x: f32) -> f32 {
+    let c = 0.7978845608; // sqrt(2/pi)
+    0.5 * x * (1.0 + (c * (x + 0.044715 * x * x * x)).tanh())
 }
 
 /// Softmax over the last dimension of a 2D array
@@ -935,22 +1360,38 @@ impl Gemma4Loader {
                 ))
             })?;
 
+        let is_kv_shared_layer = self.config.text_config.is_kv_shared_layer(layer);
+        let store_full_length_kv = self
+            .config
+            .text_config
+            .should_store_full_length_kv(layer, layer_type);
+        let (_n_heads, n_kv_heads, head_dim) = self.config.text_config.attention_dims(layer_type);
+        let kv_rows = n_kv_heads * head_dim;
+
         // Attention projections
         let q_proj = self.load_2d(&format!(
             "model.language_model.layers.{}.self_attn.q_proj.weight",
             n
         ))?;
-        let k_proj = self.load_2d(&format!(
-            "model.language_model.layers.{}.self_attn.k_proj.weight",
-            n
-        ))?;
-        // Full-attention layers (attention_k_eq_v=true) share K and V — no v_proj tensor.
-        let v_proj = match layer_type {
-            LayerType::SlidingAttention => Some(self.load_2d(&format!(
-                "model.language_model.layers.{}.self_attn.v_proj.weight",
-                n
-            ))?),
-            LayerType::FullAttention => None,
+        let k_key = format!("model.language_model.layers.{}.self_attn.k_proj.weight", n);
+        let k_proj = if self.has_tensor(&k_key) {
+            self.load_2d(&k_key)?
+        } else if is_kv_shared_layer {
+            Array2::zeros((kv_rows, self.config.text_config.hidden_size))
+        } else {
+            return Err(LoadError::MissingWeight(k_key));
+        };
+        let v_proj = {
+            let v_key = format!("model.language_model.layers.{}.self_attn.v_proj.weight", n);
+            if self.config.text_config.attention_k_eq_v && layer_type == LayerType::FullAttention {
+                None
+            } else if self.has_tensor(&v_key) {
+                Some(self.load_2d(&v_key)?)
+            } else if is_kv_shared_layer {
+                None
+            } else {
+                return Err(LoadError::MissingWeight(v_key));
+            }
         };
         let o_proj = self.load_2d(&format!(
             "model.language_model.layers.{}.self_attn.o_proj.weight",
@@ -960,10 +1401,14 @@ impl Gemma4Loader {
             "model.language_model.layers.{}.self_attn.q_norm.weight",
             n
         ))?;
-        let k_norm = self.load_1d(&format!(
-            "model.language_model.layers.{}.self_attn.k_norm.weight",
-            n
-        ))?;
+        let k_norm_key = format!("model.language_model.layers.{}.self_attn.k_norm.weight", n);
+        let k_norm = if self.has_tensor(&k_norm_key) {
+            self.load_1d(&k_norm_key)?
+        } else if is_kv_shared_layer {
+            Array1::ones(head_dim)
+        } else {
+            return Err(LoadError::MissingWeight(k_norm_key));
+        };
 
         // Layer scalar (shape [1])
         let scalar_key = WeightNames::gemma4_layer_scalar(n);
@@ -980,9 +1425,9 @@ impl Gemma4Loader {
         ))?;
         let pre_ffn_norm = self.load_1d(&WeightNames::gemma4_pre_ffn_norm(n))?;
         let post_ffn_norm = self.load_1d(&WeightNames::gemma4_post_ffn_norm(n))?;
-        let pre_ffn_norm_2 = self.load_1d(&WeightNames::gemma4_pre_ffn_norm_2(n))?;
-        let post_ffn_norm_1 = self.load_1d(&WeightNames::gemma4_post_ffn_norm_1(n))?;
-        let post_ffn_norm_2 = self.load_1d(&WeightNames::gemma4_post_ffn_norm_2(n))?;
+        let pre_ffn_norm_2 = self.load_optional_1d(&WeightNames::gemma4_pre_ffn_norm_2(n))?;
+        let post_ffn_norm_1 = self.load_optional_1d(&WeightNames::gemma4_post_ffn_norm_1(n))?;
+        let post_ffn_norm_2 = self.load_optional_1d(&WeightNames::gemma4_post_ffn_norm_2(n))?;
 
         // Shared dense MLP
         let mlp_gate = self.load_2d(&format!(
@@ -999,13 +1444,36 @@ impl Gemma4Loader {
         ))?;
 
         // MoE router
-        let router_proj = self.load_2d(&WeightNames::gemma4_router_proj(n))?;
-        let router_scale = self.load_1d(&WeightNames::gemma4_router_scale(n))?;
-        let per_expert_scale = self.load_1d(&WeightNames::gemma4_per_expert_scale(n))?;
+        let has_moe = self.config.text_config.enable_moe_block
+            && self.config.text_config.num_experts > 0
+            && self.config.text_config.moe_intermediate_size > 0
+            && self.config.text_config.top_k_experts > 0;
 
-        // Stacked expert weights (3-D tensors flattened to 2-D by safetensors loader)
-        let experts_gate_up = self.load_2d(&WeightNames::gemma4_experts_gate_up(n))?;
-        let experts_down = self.load_2d(&WeightNames::gemma4_experts_down(n))?;
+        let (router_proj, router_scale, per_expert_scale, experts_gate_up, experts_down) =
+            if has_moe {
+                (
+                    self.load_2d(&WeightNames::gemma4_router_proj(n)).ok(),
+                    self.load_1d(&WeightNames::gemma4_router_scale(n)).ok(),
+                    self.load_1d(&WeightNames::gemma4_per_expert_scale(n)).ok(),
+                    self.load_2d(&WeightNames::gemma4_experts_gate_up(n)).ok(),
+                    self.load_2d(&WeightNames::gemma4_experts_down(n)).ok(),
+                )
+            } else {
+                (None, None, None, None, None)
+            };
+
+        let per_layer_input_gate = self.load_optional_2d(&format!(
+            "model.language_model.layers.{}.per_layer_input_gate.weight",
+            n
+        ))?;
+        let per_layer_projection = self.load_optional_2d(&format!(
+            "model.language_model.layers.{}.per_layer_projection.weight",
+            n
+        ))?;
+        let post_per_layer_input_norm = self.load_optional_1d(&format!(
+            "model.language_model.layers.{}.post_per_layer_input_norm.weight",
+            n
+        ))?;
 
         Ok(Gemma4LayerWeights {
             layer_idx: layer,
@@ -1032,12 +1500,45 @@ impl Gemma4Loader {
             per_expert_scale,
             experts_gate_up,
             experts_down,
+            per_layer_input_gate,
+            per_layer_projection,
+            post_per_layer_input_norm,
+            is_kv_shared_layer,
+            store_full_length_kv,
         })
     }
 
     // ------------------------------------------------------------------
     // Private helpers
     // ------------------------------------------------------------------
+
+    pub fn load_embed_tokens_per_layer(&self) -> Result<Array2<f32>, LoadError> {
+        self.load_2d("model.language_model.embed_tokens_per_layer.weight")
+    }
+
+    pub fn load_per_layer_model_projection(&self) -> Result<Array2<f32>, LoadError> {
+        self.load_2d("model.language_model.per_layer_model_projection.weight")
+    }
+
+    pub fn load_per_layer_projection_norm(&self) -> Result<Array1<f32>, LoadError> {
+        self.load_1d("model.language_model.per_layer_projection_norm.weight")
+    }
+
+    fn load_optional_1d(&self, name: &str) -> Result<Option<Array1<f32>>, LoadError> {
+        match self.load_1d(name) {
+            Ok(v) => Ok(Some(v)),
+            Err(LoadError::MissingWeight(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn load_optional_2d(&self, name: &str) -> Result<Option<Array2<f32>>, LoadError> {
+        match self.load_2d(name) {
+            Ok(v) => Ok(Some(v)),
+            Err(LoadError::MissingWeight(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 
     fn compute_data_start(path: &Path) -> Result<u64, LoadError> {
         use std::io::Read;
@@ -1102,6 +1603,7 @@ impl Gemma4Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     const MINIMAL_JSON: &str = r#"{
         "num_experts": 4,
@@ -1109,18 +1611,34 @@ mod tests {
             "hidden_size": 8,
             "intermediate_size": 16,
             "moe_intermediate_size": 4,
+            "hidden_size_per_layer_input": 8,
             "num_attention_heads": 2,
             "num_key_value_heads": 1,
             "num_global_key_value_heads": 1,
             "num_hidden_layers": 2,
             "num_experts": 4,
             "top_k_experts": 2,
+            "enable_moe_block": true,
+            "attention_k_eq_v": false,
+            "hidden_activation": "silu",
+            "num_kv_shared_layers": 0,
+            "final_logit_softcapping": null,
             "head_dim": 4,
             "global_head_dim": 4,
             "sliding_window": 32,
             "rms_norm_eps": 1e-6,
             "vocab_size": 256,
             "tie_word_embeddings": true,
+            "rope_parameters": {
+                "sliding_attention": {
+                    "theta": 10000.0,
+                    "partial_rotary_factor": 1.0
+                },
+                "full_attention": {
+                    "theta": 1000000.0,
+                    "partial_rotary_factor": 0.25
+                }
+            },
             "layer_types": ["sliding_attention", "full_attention"]
         }
     }"#;
@@ -1139,6 +1657,11 @@ mod tests {
             cfg.text_config.layer_types[1],
             LayerType::FullAttention
         ));
+        assert_eq!(cfg.text_config.sliding_rope.theta, 10000.0);
+        assert!((cfg.text_config.sliding_rope.partial_rotary_factor - 1.0).abs() < 1e-6);
+        assert_eq!(cfg.text_config.full_rope.theta, 1_000_000.0);
+        assert!((cfg.text_config.full_rope.partial_rotary_factor - 0.25).abs() < 1e-6);
+        assert!(cfg.text_config.final_logit_softcap.is_none());
     }
 
     #[test]
@@ -1152,13 +1675,387 @@ mod tests {
             "num_experts": 1,
             "text_config": {
                 "hidden_size": 8, "intermediate_size": 8, "moe_intermediate_size": 4,
+                "hidden_size_per_layer_input": 8,
                 "num_attention_heads": 1, "num_key_value_heads": 1, "num_global_key_value_heads": 1,
                 "num_hidden_layers": 1, "num_experts": 1, "top_k_experts": 1,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "gelu_pytorch_tanh",
+                "num_kv_shared_layers": 0,
                 "head_dim": 8, "global_head_dim": 8, "sliding_window": 16,
                 "rms_norm_eps": 1e-6, "vocab_size": 16, "tie_word_embeddings": false,
                 "layer_types": ["unknown_type"]
             }
         }"#;
         assert!(Gemma4Config::from_json(bad).is_err());
+    }
+
+    #[test]
+    fn test_layer_types_length_must_match_num_hidden_layers() {
+        let bad = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 2,
+                "num_global_key_value_heads": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 0,
+                "final_logit_softcapping": null,
+                "num_experts": 0,
+                "top_k_experts": 0,
+                "moe_intermediate_size": 0,
+                "hidden_size_per_layer_input": 8,
+                "vocab_size_per_layer_input": 32,
+                "layer_types": ["sliding_attention"]
+            }
+        }"#;
+
+        assert!(Gemma4Config::from_json(bad).is_err());
+    }
+
+    #[test]
+    fn test_dense_checkpoint_fields_default() {
+        let dense = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": true,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 0,
+                "final_logit_softcapping": null,
+                "num_experts": null,
+                "top_k_experts": null,
+                "moe_intermediate_size": null,
+                "layer_types": ["full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(dense).expect("parse");
+        assert_eq!(cfg.text_config.hidden_activation, Gemma4Activation::Silu);
+        assert_eq!(cfg.text_config.num_experts, 0);
+        assert_eq!(cfg.text_config.top_k_experts, 0);
+        assert_eq!(cfg.text_config.moe_intermediate_size, 0);
+        assert!(cfg.text_config.final_logit_softcap.is_none());
+    }
+
+    #[test]
+    fn test_sparse_optional_fields_default_when_missing() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": true,
+                "hidden_activation": "gelu_pytorch_tanh",
+                "num_kv_shared_layers": 0,
+                "layer_types": ["full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert_eq!(
+            cfg.num_experts, 0,
+            "missing top-level num_experts should default to 0"
+        );
+        assert_eq!(
+            cfg.text_config.hidden_size_per_layer_input, cfg.text_config.hidden_size,
+            "missing hidden_size_per_layer_input should default to hidden_size"
+        );
+    }
+
+    #[test]
+    fn test_sparse_parses_double_wide_mlp() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 4,
+                "num_global_key_value_heads": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 2,
+                "use_double_wide_mlp": true,
+                "final_logit_softcapping": null,
+                "num_experts": null,
+                "top_k_experts": null,
+                "moe_intermediate_size": null,
+                "hidden_size_per_layer_input": 8,
+                "vocab_size_per_layer_input": 32,
+                "layer_types": ["sliding_attention","sliding_attention","full_attention","full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert!(cfg.text_config.use_double_wide_mlp);
+        assert_eq!(cfg.text_config.mlp_intermediate_size(0), 16);
+        assert_eq!(cfg.text_config.mlp_intermediate_size(1), 16);
+        assert_eq!(cfg.text_config.mlp_intermediate_size(2), 32);
+        assert_eq!(cfg.text_config.mlp_intermediate_size(3), 32);
+    }
+
+    #[test]
+    fn test_sparse_defaults_double_wide_mlp_false() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 4,
+                "num_global_key_value_heads": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 2,
+                "final_logit_softcapping": null,
+                "num_experts": null,
+                "top_k_experts": null,
+                "moe_intermediate_size": null,
+                "hidden_size_per_layer_input": 8,
+                "vocab_size_per_layer_input": 32,
+                "layer_types": ["sliding_attention","sliding_attention","full_attention","full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert!(!cfg.text_config.use_double_wide_mlp);
+        assert_eq!(
+            cfg.text_config.mlp_intermediate_size(2),
+            cfg.text_config.intermediate_size
+        );
+    }
+
+    #[test]
+    fn test_sparse_parses_final_logit_softcapping() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 1,
+                "num_global_key_value_heads": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 0,
+                "final_logit_softcapping": 12.5,
+                "num_experts": null,
+                "top_k_experts": null,
+                "hidden_size_per_layer_input": 8,
+                "vocab_size_per_layer_input": 32,
+                "layer_types": ["full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert_eq!(cfg.text_config.final_logit_softcap, Some(12.5));
+    }
+
+    #[test]
+    fn test_downloaded_gemma4_e2b_config_parses_expected_fields() {
+        let path = Path::new("experiments/gemma-4-E2B-it/config.json");
+        if !path.exists() {
+            return;
+        }
+
+        let config_json = std::fs::read_to_string(path).expect("read downloaded config");
+        let cfg = Gemma4Config::from_json(&config_json).expect("parse downloaded config");
+        let tc = &cfg.text_config;
+
+        assert!(tc.use_double_wide_mlp);
+        assert!(!tc.attention_k_eq_v);
+        assert_eq!(tc.final_logit_softcap, Some(30.0));
+        assert_eq!(tc.num_kv_shared_layers, 20);
+        assert_eq!(tc.first_kv_shared_layer_idx(), 15);
+        assert_eq!(tc.layer_types.len(), 35);
+        assert_eq!(tc.layer_types.first(), Some(&LayerType::SlidingAttention));
+        assert_eq!(tc.layer_types.get(1), Some(&LayerType::SlidingAttention));
+        assert_eq!(tc.hidden_size_per_layer_input, 256);
+        assert_eq!(tc.vocab_size_per_layer_input, 262_144);
+        assert_eq!(tc.vocab_size, 262_144);
+    }
+
+    #[test]
+    fn test_sparse_missing_num_global_kv_heads_defaults_to_num_kv_heads() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 3,
+                "num_hidden_layers": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": false,
+                "attention_k_eq_v": false,
+                "hidden_activation": "gelu_pytorch_tanh",
+                "num_kv_shared_layers": 0,
+                "final_logit_softcapping": null,
+                "layer_types": ["full_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert_eq!(
+            cfg.text_config.num_global_key_value_heads, cfg.text_config.num_key_value_heads,
+            "missing num_global_key_value_heads should default to num_key_value_heads"
+        );
+    }
+
+    #[test]
+    fn test_sparse_moe_intermediate_falls_back_to_expert_field() {
+        let sparse = r#"{
+            "text_config": {
+                "hidden_size": 8,
+                "intermediate_size": 16,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+                "num_hidden_layers": 1,
+                "head_dim": 4,
+                "global_head_dim": 4,
+                "sliding_window": 8,
+                "rms_norm_eps": 1e-6,
+                "vocab_size": 32,
+                "tie_word_embeddings": true,
+                "enable_moe_block": true,
+                "attention_k_eq_v": false,
+                "hidden_activation": "silu",
+                "num_kv_shared_layers": 0,
+                "final_logit_softcapping": null,
+                "num_experts": 4,
+                "top_k_experts": 2,
+                "expert_intermediate_size": 12,
+                "layer_types": ["sliding_attention"]
+            }
+        }"#;
+
+        let cfg = Gemma4Config::from_json(sparse).expect("parse");
+        assert_eq!(cfg.text_config.moe_intermediate_size, 12);
+    }
+
+    #[test]
+    fn test_non_moe_block_treats_post_ffn_norm_1_as_optional() {
+        let hidden_size = 4;
+        let n_heads = 2;
+        let head_dim = hidden_size / n_heads;
+        let config = Gemma4TextConfig {
+            hidden_size,
+            num_hidden_layers: 1,
+            num_attention_heads: n_heads,
+            num_key_value_heads: n_heads,
+            num_global_key_value_heads: n_heads,
+            head_dim,
+            global_head_dim: head_dim,
+            intermediate_size: hidden_size,
+            moe_intermediate_size: 0,
+            hidden_size_per_layer_input: hidden_size,
+            num_experts: 0,
+            top_k_experts: 0,
+            enable_moe_block: false,
+            attention_k_eq_v: false,
+            hidden_activation: Gemma4Activation::Silu,
+            num_kv_shared_layers: 0,
+            use_double_wide_mlp: false,
+            final_logit_softcap: None,
+            sliding_window: 4,
+            rms_norm_eps: 1e-6,
+            rope_theta: 10000.0,
+            sliding_rope: Gemma4RopeConfig::new(10000.0, 1.0),
+            full_rope: Gemma4RopeConfig::full_default(),
+            layer_types: vec![LayerType::SlidingAttention],
+            vocab_size_per_layer_input: hidden_size,
+            vocab_size: hidden_size,
+            tie_word_embeddings: true,
+        };
+
+        let weights = Gemma4LayerWeights {
+            layer_idx: 0,
+            layer_type: LayerType::SlidingAttention,
+            q_proj: Array2::zeros((n_heads * head_dim, hidden_size)),
+            k_proj: Array2::zeros((n_heads * head_dim, hidden_size)),
+            v_proj: Some(Array2::zeros((n_heads * head_dim, hidden_size))),
+            o_proj: Array2::zeros((hidden_size, n_heads * head_dim)),
+            q_norm: Array1::ones(head_dim),
+            k_norm: Array1::ones(head_dim),
+            layer_scalar: 1.0,
+            input_layernorm: Array1::ones(hidden_size),
+            post_attention_layernorm: Array1::ones(hidden_size),
+            pre_ffn_norm: Array1::ones(hidden_size),
+            post_ffn_norm: Array1::ones(hidden_size),
+            pre_ffn_norm_2: None,
+            post_ffn_norm_1: Some(Array1::from_vec(vec![2.0; hidden_size])),
+            post_ffn_norm_2: None,
+            mlp_gate: Array2::from_elem((hidden_size, hidden_size), 0.0),
+            mlp_up: Array2::from_elem((hidden_size, hidden_size), 0.0),
+            mlp_down: Array2::from_elem((hidden_size, hidden_size), 0.0),
+            router_proj: None,
+            router_scale: None,
+            per_expert_scale: None,
+            experts_gate_up: None,
+            experts_down: None,
+            per_layer_input_gate: None,
+            per_layer_projection: None,
+            post_per_layer_input_norm: None,
+            is_kv_shared_layer: false,
+            store_full_length_kv: false,
+        };
+
+        let block = Gemma4Block::from_weights(weights, &config);
+        assert!(block.post_ffn_norm_1.is_none());
     }
 }

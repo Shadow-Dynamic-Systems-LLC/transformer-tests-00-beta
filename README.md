@@ -232,15 +232,37 @@ Best configurations:
 
 The Gemma 4 text path loads real embeddings, all transformer/MoE blocks, final
 RMSNorm, and the tied language-model head. It supports greedy or seeded
-temperature/top-k generation. The loader currently expects a single
+temperature/top-k generation. Per-model generation defaults are loaded from
+`generation_config.json` when present. The loader currently expects a single
 `model.safetensors` file.
 
 ```bash
 cargo run --release --example gemma4_generate -- /path/to/gemma4 2,3,4 16
+cargo run --release --example gemma4_generate -- /path/to/gemma4 --text "The capital of France is" 16
 ```
 
-The example accepts integer token IDs and prints integer token IDs; tokenizer
-integration and the multimodal vision tower are outside this text-model path.
+The example accepts token IDs or raw text (`--text`) and will automatically apply
+`chat_template.jinja` when present in the model directory before tokenization.
+It can also print decoded generated text for the text mode.
+
+Validation checks to confirm inference is live after build:
+
+```bash
+# 1) Quick forward + generation smoke tests
+cargo run --release --example gemma4_generate -- /path/to/gemma4 2,3,4 2
+cargo run --release --example gemma4_generate -- /path/to/gemma4 --text "The capital of France is" 8
+
+# 2) Run checkpoint integration smoke test (ignored by default; run explicitly)
+cargo test --test gemma4_generation_tests -- --ignored test_downloaded_gemma4_checkpoint_forward_and_generate
+
+# 3) Run both checkpoint smoke tests (including reference snapshot) with one command
+./tools/gemma4_inference_checkpoint_smoke.sh experiments/gemma-4-E2B-it 2,3,4 2
+```
+
+Expected:
+- process exits successfully
+- `initial_top10:` line is printed and contains finite scores
+- generated token ids are emitted as a comma-separated list
 
 ### Deep Comparison Analysis
 

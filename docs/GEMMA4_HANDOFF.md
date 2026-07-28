@@ -1,6 +1,6 @@
 # Gemma 4 implementation and transfer handoff
 
-Last verified: 2026-07-14
+Last verified: 2026-07-15
 
 ## Execution location
 
@@ -12,22 +12,48 @@ headroom; performance limitations below still apply.
 
 ## Current state
 
-Commit `85ffb0f` added a complete *structural* text path: safetensors
-loading, transformer blocks, tied embeddings/LM head, generation, sampling,
-and MoE router/expert scaling. The unit and integration suite passed after
-that change.
+**Validation status (2026-07-27): the E2B text path now matches HF.** On
+`[2, 3, 4]` the Rust forward reproduces the Transformers 5.9.0 float32 top-10
+(token IDs and logits) to ~4 decimals, incl. top1 `106` @ `20.527086` and
+greedy `[106, 106]`; on `[5, 6, 7]` it matches top1 `5` @ `8.4156` and greedy
+`[5, 6, 7]`. The first real-checkpoint run had exposed four forward-pass bugs,
+all since fixed and each verified against the local `modeling_gemma4.py`:
 
-The first real-checkpoint smoke test changed the status from "complete" to
-"structurally assembled, not checkpoint-compatible." The local fixture is
-Google's `google/gemma-4-E2B-it`:
+1. Attention scaling used `1/sqrt(head_dim)`; Gemma4 uses `scaling = 1.0`
+   (the score scale is absorbed by the per-head q_norm/k_norm). — `gemma4.rs`
+2. RoPE `rope_type="proportional"` (full-attention layers) was unimplemented:
+   the inv_freq exponent denominator was the rotated-dim count, not `head_dim`.
+3. Partial-rotary applied RoPE to a contiguous prefix with the wrong dim
+   pairing; HF rotates the full head and zero-pads `inv_freq` past
+   `partial_dim/2` pairs (pairing `i` with `i + head_dim/2`). — `rope.rs`
+4. Per-Layer-Embedding gate consumed the pre-FFN residual; HF feeds the
+   post-FFN layer output. — `gemma4.rs`
+
+Note: Gemma4 RMSNorm is plain `x_norm * weight` (weights initialised to ones),
+**not** the Gemma2/3 `(1 + weight)` convention — the existing code was already
+correct here; do not "fix" it.
+
+Commit `85ffb0f` added the complete Gemma4 text path: safetensors loading,
+transformer blocks, tied embeddings/LM head, generation, and MoE router/expert
+scaling.
+
+The path now parses dense Gemma4 configs (including null `num_experts`-style
+fields), supports per-layer embedding (PLE), RoPE variant handling, cross-layer KV
+sharing (`num_kv_shared_layers`), and optional Gemma4 MoE paths. The local
+fixture is Google's `google/gemma-4-E2B-it`:
 
 - `experiments/gemma-4-E2B-it/model.safetensors` (10,246,621,918 bytes)
 - SHA-256 `2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550`
 - the official `tokenizer.json`, `tokenizer_config.json`,
   `chat_template.jinja`, and `generation_config.json` are present beside it
 - the fixture directory is intentionally ignored by Git
-- `cargo run --release --example gemma4_probe -- experiments/gemma-4-E2B-it`
-  currently stops while parsing `config.json` because `num_experts` is null
+- `cargo run --release --example gemma4_generate -- experiments/gemma-4-E2B-it 2,3,4 2`
+  and
+  `cargo run --release --example gemma4_probe -- experiments/gemma-4-E2B-it`
+  currently run against the checkpoint path for local smoke checks (requires
+  Rust toolchain on the host).
+- one-shot equivalent:
+  `./tools/gemma4_inference_checkpoint_smoke.sh experiments/gemma-4-E2B-it 2,3,4 2`
 
 The authoritative reference for matching behavior is Hugging Face
 Transformers' `modeling_gemma4.py`:
@@ -82,20 +108,30 @@ Transformers' `modeling_gemma4.py`:
 ### P1: checkpoint-backed correctness
 
 1. Add config and tensor-shape tests using the E2B metadata without loading
-   the full weight file in ordinary CI.
+   the full weight file in ordinary CI. *Baseline parser/tensor-name checks are in
+   place; full shape parity still needs full checkpoint CI coverage.*
 2. Add a real-checkpoint smoke test, ignored unless a model path is supplied:
    config parse, layer 0 load, layer 4 load, one-token forward, finite logits.
 3. Produce reference logits from the same checkpoint and token IDs with the
    current official Transformers implementation; compare top-k IDs, cosine
    similarity, and maximum/mean absolute error at selected layer boundaries.
+   A concrete baseline on `google/gemma-4-E2B-it` with input IDs `[2, 3, 4]`
+   from Transformers 5.9.0 (`torch_dtype=torch.float32`) gives:
+   - top10 token IDs: `[106, 107, 108, 100, 4, 236743, 1, 236761, 236782, 12218]`
+     (an earlier revision of this doc listed `[106, 107, 108, 100, 4, 1, 101,
+     50, 110, 52]`; that tail was from different tooling and is superseded)
+   - top1 logit: `20.527086`
+  - short greedy continuation with `max_new_tokens=1`: `[2, 3, 4, 106]`
+  - short greedy continuation with `max_new_tokens=2`: `[2, 3, 4, 106, 106]`
 4. Only call the text path complete after at least one multi-token forward
    and short generation agree with the reference. Synthetic tests alone are
    insufficient.
 
 ### P2: usable inference
 
-1. Wire the retained tokenizer/chat-template assets into a text-facing
-   example. The current Rust example accepts integer token IDs only.
+1. Wire the retained tokenizer assets into a text-facing example. This branch now
+   supports `--text` mode via `tokenizer.json` and applies `chat_template.jinja`
+   when present.
 2. Add a real incremental decode path with a KV cache. Current generation
    recomputes the full sequence for every token.
 3. Stream or memory-map layers, retain BF16 where possible, or quantize on

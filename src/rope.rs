@@ -57,8 +57,13 @@ pub enum RoPEScaling {
 pub struct RoPEConfig {
     /// Base frequency (theta) - 10000 for standard, 5M for SmolLM3
     pub theta: f32,
-    /// Dimension to apply RoPE (typically d_head)
+    /// Dimension to apply RoPE (number of dims rotated, typically d_head)
     pub dim: usize,
+    /// Number of leading non-zero inverse-frequency pairs. Equals `dim/2` for
+    /// standard RoPE. For Gemma4 partial/"proportional" RoPE the head is rotated
+    /// at full width but only the first `rotary_pairs` frequency pairs are
+    /// non-zero (the rest pass through), matching HF's zero-padded `inv_freq`.
+    pub rotary_pairs: usize,
     /// Maximum sequence length for precomputation
     pub max_seq_len: usize,
     /// Optional scaling for extended context
@@ -71,9 +76,17 @@ impl RoPEConfig {
         Self {
             theta,
             dim,
+            rotary_pairs: dim / 2,
             max_seq_len,
             scaling: None,
         }
+    }
+
+    /// Set the number of non-zero inverse-frequency pairs (Gemma4 partial/
+    /// proportional RoPE zero-pads `inv_freq` beyond `rotary_pairs`).
+    pub fn with_rotary_pairs(mut self, rotary_pairs: usize) -> Self {
+        self.rotary_pairs = rotary_pairs.min(self.dim / 2);
+        self
     }
 
     /// Create SmolLM3 RoPE configuration
@@ -86,6 +99,7 @@ impl RoPEConfig {
         Self {
             theta: 5_000_000.0,
             dim: 128,
+            rotary_pairs: 64,
             max_seq_len: 65536,
             scaling: None,
         }
@@ -96,6 +110,7 @@ impl RoPEConfig {
         Self {
             theta: 10000.0,
             dim,
+            rotary_pairs: dim / 2,
             max_seq_len,
             scaling: None,
         }
@@ -122,6 +137,7 @@ impl Default for RoPEConfig {
         Self {
             theta: 10000.0,
             dim: 64,
+            rotary_pairs: 32,
             max_seq_len: 2048,
             scaling: None,
         }
@@ -151,7 +167,10 @@ impl Default for RoPEConfig {
 /// **Not** the GPT-NeoX interleaved convention `(x[2i], x[2i+1]) → (-x[2i+1], x[2i])`.
 pub fn rotate_half(x: &Array1<f32>) -> Array1<f32> {
     let n = x.len();
-    assert!(n.is_multiple_of(2), "rotate_half requires even-length vector");
+    assert!(
+        n.is_multiple_of(2),
+        "rotate_half requires even-length vector"
+    );
 
     let half = n / 2;
     let mut result = Array1::zeros(n);
@@ -169,14 +188,20 @@ pub fn rotate_half(x: &Array1<f32>) -> Array1<f32> {
 /// Compute inverse frequencies: θ_i = theta^(-2i/d)
 ///
 /// # Arguments
-/// * `dim` - Dimension (d_head)
+/// * `dim` - Number of dimensions rotated (yields `dim/2` frequency pairs)
+/// * `rotary_pairs` - Number of leading non-zero frequency pairs; pairs at index
+///   `>= rotary_pairs` are set to 0 (pass-through), matching HF's zero-padded
+///   `inv_freq` for Gemma4 partial/proportional RoPE. Use `dim/2` for full RoPE.
 /// * `theta` - Base frequency (typically 10000)
 ///
 /// # Returns
 /// Array of shape [dim/2] containing inverse frequencies
-fn compute_inv_freq(dim: usize, theta: f32) -> Array1<f32> {
+fn compute_inv_freq(dim: usize, rotary_pairs: usize, theta: f32) -> Array1<f32> {
     let half_dim = dim / 2;
     Array1::from_shape_fn(half_dim, |i| {
+        if i >= rotary_pairs {
+            return 0.0;
+        }
         let exponent = -2.0 * (i as f32) / (dim as f32);
         theta.powf(exponent)
     })
@@ -273,7 +298,7 @@ impl RoPECache {
     ///   Positions are NOT divided. Matches the HuggingFace `yarn`
     ///   rope_scaling implementation with default beta_fast=32, beta_slow=1.
     pub fn new(config: &RoPEConfig) -> Self {
-        let base_inv_freq = compute_inv_freq(config.dim, config.theta);
+        let base_inv_freq = compute_inv_freq(config.dim, config.rotary_pairs, config.theta);
 
         let (inv_freq, attention_factor) = match &config.scaling {
             Some(RoPEScaling::Yarn {
@@ -373,8 +398,8 @@ impl RoPECache {
             let cos_val = self.cos_cached[[position, i]];
             let sin_val = self.sin_cached[[position, i]];
 
-            result[i]           = x[i]           * cos_val + (-x[i + half_dim]) * sin_val;
-            result[i + half_dim] = x[i + half_dim] * cos_val + x[i]              * sin_val;
+            result[i] = x[i] * cos_val + (-x[i + half_dim]) * sin_val;
+            result[i + half_dim] = x[i + half_dim] * cos_val + x[i] * sin_val;
         }
 
         result
@@ -389,8 +414,8 @@ impl RoPECache {
             let cos_val = self.cos_cached[[position, i]];
             let sin_val = self.sin_cached[[position, i]];
 
-            output[i]            = row[i]            * cos_val + (-row[i + half_dim]) * sin_val;
-            output[i + half_dim] = row[i + half_dim] * cos_val + row[i]               * sin_val;
+            output[i] = row[i] * cos_val + (-row[i + half_dim]) * sin_val;
+            output[i + half_dim] = row[i + half_dim] * cos_val + row[i] * sin_val;
         }
     }
 
@@ -409,12 +434,8 @@ impl RoPECache {
         k: &Array4<f32>,
         positions: &[usize],
     ) -> (Array4<f32>, Array4<f32>) {
-        let (batch, n_q_heads, seq_len, d_head) = (
-            q.shape()[0],
-            q.shape()[1],
-            q.shape()[2],
-            q.shape()[3],
-        );
+        let (batch, n_q_heads, seq_len, d_head) =
+            (q.shape()[0], q.shape()[1], q.shape()[2], q.shape()[3]);
         let n_kv_heads = k.shape()[1];
 
         assert_eq!(seq_len, positions.len(), "Position count mismatch");
@@ -509,7 +530,7 @@ mod tests {
 
     #[test]
     fn test_inv_freq_computation() {
-        let inv_freq = compute_inv_freq(8, 10000.0);
+        let inv_freq = compute_inv_freq(8, 4, 10000.0);
         assert_eq!(inv_freq.len(), 4);
 
         // θ_0 = 10000^0 = 1.0
@@ -597,15 +618,18 @@ mod tests {
 
         let q_rot_10 = cache.apply_1d(&q, 10);
         let k_rot_15 = cache.apply_1d(&k, 15);
-        let score_1015: f32 = q_rot_10.iter().zip(k_rot_15.iter()).map(|(a, b)| a * b).sum();
+        let score_1015: f32 = q_rot_10
+            .iter()
+            .zip(k_rot_15.iter())
+            .map(|(a, b)| a * b)
+            .sum();
 
         assert_relative_eq!(score_05, score_1015, epsilon = 1e-3);
     }
 
     #[test]
     fn test_linear_scaling() {
-        let config = RoPEConfig::new(10000.0, 64, 100)
-            .with_linear_scaling(2.0);
+        let config = RoPEConfig::new(10000.0, 64, 100).with_linear_scaling(2.0);
 
         let cache = RoPECache::new(&config);
 

@@ -6,9 +6,9 @@
 //! Run with:
 //!   cargo run --release --example bitnet_generate
 
+use sds_quantization::bitnet::BitNetModel;
 use std::path::Path;
 use std::time::Instant;
-use sds_quantization::bitnet::{BitNetConfig, BitNetModel};
 
 fn main() {
     let dir = Path::new(
@@ -21,7 +21,10 @@ fn main() {
 
     let model = match BitNetModel::load(dir) {
         Ok(m) => m,
-        Err(e) => { eprintln!("ERROR: {}", e); std::process::exit(1); }
+        Err(e) => {
+            eprintln!("ERROR: {}", e);
+            std::process::exit(1);
+        }
     };
 
     println!("Model loaded in {:.1}s", t0.elapsed().as_secs_f32());
@@ -43,13 +46,20 @@ fn main() {
     let new_tokens = &output[prompt_ids.len()..];
     println!("Generated token IDs: {:?}", new_tokens);
     println!("Full sequence:       {:?}", output);
-    println!("\nGenerated {} tokens in {:.2}s ({:.1} tok/s)",
-        new_tokens.len(), gen_time,
-        new_tokens.len() as f32 / gen_time.max(0.001));
+    println!(
+        "\nGenerated {} tokens in {:.2}s ({:.1} tok/s)",
+        new_tokens.len(),
+        gen_time,
+        new_tokens.len() as f32 / gen_time.max(0.001)
+    );
 
     // Sanity checks
-    let all_valid = output.iter().all(|&t| (t as usize) < model.config.vocab_size);
+    let all_valid = output
+        .iter()
+        .all(|&t| (t as usize) < model.config.vocab_size);
     println!("All tokens in vocab range: {}", all_valid);
-    let all_unique_ish = new_tokens.windows(5).all(|w| !(w[0] == w[1] && w[1] == w[2] && w[2] == w[3] && w[3] == w[4]));
+    let all_unique_ish = new_tokens
+        .windows(5)
+        .all(|w| !(w[0] == w[1] && w[1] == w[2] && w[2] == w[3] && w[3] == w[4]));
     println!("No 5-in-a-row repetition:  {}", all_unique_ish);
 }

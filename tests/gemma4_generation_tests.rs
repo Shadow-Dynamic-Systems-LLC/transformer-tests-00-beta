@@ -1,9 +1,15 @@
 use approx::assert_abs_diff_eq;
 use ndarray::{Array1, Array2};
-use sds_quantization::gemma4::{Gemma4TextConfig, LayerType};
-use sds_quantization::gemma4_generate::{
-    sample_next_token, Gemma4Model, GenerationConfig, TinyGemma4Model,
+use sds_quantization::gemma4::{
+    Gemma4Activation, Gemma4Loader, Gemma4RopeConfig, Gemma4TextConfig, LayerType,
 };
+use sds_quantization::gemma4_generate::{
+    load_recommended_generation_config, sample_next_token, Gemma4Model, GenerationConfig,
+    TinyGemma4Model,
+};
+use std::fs;
+use std::path::Path;
+use tempfile::tempdir;
 
 /// Create a minimal test model for validation
 fn make_tiny_model(vocab_size: usize, hidden_size: usize) -> TinyGemma4Model {
@@ -32,6 +38,35 @@ fn make_tiny_model(vocab_size: usize, hidden_size: usize) -> TinyGemma4Model {
     }
 }
 
+fn load_downloaded_gemma4_model() -> Gemma4Model {
+    let model_dir = Path::new("experiments/gemma-4-E2B-it");
+    assert!(
+        model_dir.join("model.safetensors").exists() && model_dir.join("config.json").exists(),
+        "missing local Gemma 4 checkpoint files in experiments/gemma-4-E2B-it"
+    );
+    Gemma4Model::from_dir(model_dir).expect("load Gemma 4 checkpoint")
+}
+
+// Reference baselines captured from Hugging Face Transformers (transformers
+// 5.9.0, `modeling_gemma4.py`) on `google/gemma-4-E2B-it` with
+// `torch_dtype=torch.float32`. The Rust forward pass matches these to ~4
+// decimals across the full top-10 (logits and token IDs) for both prompts.
+const GEMMA4_REFERENCE_INPUT_IDS: [u32; 3] = [2, 3, 4];
+const GEMMA4_REFERENCE_TOP1_TOKEN: usize = 106;
+const GEMMA4_REFERENCE_TOP1_LOGIT: f32 = 20.527_086;
+const GEMMA4_REFERENCE_CONTINUATION_1: [u32; 1] = [106];
+const GEMMA4_REFERENCE_CONTINUATION_2: [u32; 2] = [106, 106];
+const GEMMA4_REFERENCE_TOP10: [usize; 10] =
+    [106, 107, 108, 100, 4, 236743, 1, 236761, 236782, 12218];
+// Alternate prompt [5, 6, 7] — HF float32 greedy repeats the prompt
+// (`[5, 6, 7] -> 5, 6, 7`), top1 = 5 @ logit 8.4156.
+const GEMMA4_REFERENCE_INPUT_IDS_ALT: [u32; 3] = [5, 6, 7];
+const GEMMA4_REFERENCE_TOP1_TOKEN_ALT: usize = 5;
+const GEMMA4_REFERENCE_CONTINUATION_ALT: [u32; 3] = [5, 6, 7];
+const GEMMA4_REFERENCE_TOP10_ALT: [usize; 10] = [
+    5, 119181, 197236, 10660, 76002, 193819, 159102, 194184, 234358, 237088,
+];
+
 // GenerationConfig tests
 
 #[test]
@@ -59,16 +94,89 @@ fn make_complete_tiny_model(vocab_size: usize, hidden_size: usize) -> Gemma4Mode
         global_head_dim: hidden_size,
         intermediate_size: hidden_size,
         moe_intermediate_size: hidden_size,
+        hidden_size_per_layer_input: hidden_size,
+        vocab_size_per_layer_input: vocab_size,
         num_experts: 1,
         top_k_experts: 1,
+        enable_moe_block: false,
+        attention_k_eq_v: false,
+        hidden_activation: Gemma4Activation::Silu,
+        num_kv_shared_layers: 0,
+        use_double_wide_mlp: false,
+        final_logit_softcap: None,
         sliding_window: 8,
         rms_norm_eps: 1e-6,
         rope_theta: 10000.0,
+        sliding_rope: Gemma4RopeConfig::new(10000.0, 1.0),
+        full_rope: Gemma4RopeConfig::full_default(),
         layer_types: Vec::<LayerType>::new(),
         vocab_size,
         tie_word_embeddings: true,
     };
     Gemma4Model::from_parts(embeddings, vec![], Array1::ones(hidden_size), config).unwrap()
+}
+
+#[test]
+fn test_complete_model_from_parts_applies_config_logit_softcap() {
+    let vocab_size = 4;
+    let hidden_size = 1;
+    let mut embeddings = Array2::zeros((vocab_size, hidden_size));
+    embeddings[[0, 0]] = 1.5;
+    embeddings[[1, 0]] = 2.0;
+    embeddings[[2, 0]] = 0.5;
+    embeddings[[3, 0]] = -2.0;
+    let final_logit_softcap = 1.0;
+
+    let config = Gemma4TextConfig {
+        hidden_size,
+        num_hidden_layers: 0,
+        num_attention_heads: 1,
+        num_key_value_heads: 1,
+        num_global_key_value_heads: 1,
+        head_dim: hidden_size,
+        global_head_dim: hidden_size,
+        intermediate_size: hidden_size,
+        moe_intermediate_size: hidden_size,
+        hidden_size_per_layer_input: hidden_size,
+        vocab_size_per_layer_input: vocab_size,
+        num_experts: 1,
+        top_k_experts: 1,
+        enable_moe_block: false,
+        attention_k_eq_v: false,
+        hidden_activation: Gemma4Activation::Silu,
+        num_kv_shared_layers: 0,
+        use_double_wide_mlp: false,
+        final_logit_softcap: Some(final_logit_softcap),
+        sliding_window: 8,
+        rms_norm_eps: 1e-6,
+        rope_theta: 10_000.0,
+        sliding_rope: Gemma4RopeConfig::new(10_000.0, 1.0),
+        full_rope: Gemma4RopeConfig::full_default(),
+        layer_types: Vec::<LayerType>::new(),
+        vocab_size,
+        tie_word_embeddings: true,
+    };
+
+    let model = Gemma4Model::from_parts(
+        embeddings.clone(),
+        vec![],
+        Array1::ones(hidden_size),
+        config,
+    )
+    .unwrap();
+
+    let logits = model.forward(&[0]).unwrap();
+    assert_eq!(logits.shape(), &[1, vocab_size]);
+
+    let expected = Array1::from_vec(
+        [2.25, 3.0, 0.75, -2.0]
+            .iter()
+            .map(|v| final_logit_softcap * (v / final_logit_softcap).tanh())
+            .collect(),
+    );
+    for (idx, value) in expected.iter().enumerate() {
+        assert_abs_diff_eq!(logits[[0, idx]], *value, epsilon = 1e-6);
+    }
 }
 
 #[test]
@@ -108,6 +216,49 @@ fn test_generation_config_builder() {
     assert_abs_diff_eq!(cfg.temperature, 0.8, epsilon = 1e-6);
     assert_eq!(cfg.top_k, 10);
     assert_eq!(cfg.eos_token_id, 42);
+}
+
+#[test]
+fn test_recommended_generation_config_falls_back_when_missing() {
+    let model_dir = tempdir().unwrap();
+    let cfg = load_recommended_generation_config(model_dir.path(), 17);
+    assert_eq!(cfg.max_new_tokens, 17);
+    assert_abs_diff_eq!(cfg.temperature, 0.0, epsilon = 1e-6);
+    assert_eq!(cfg.top_k, 0);
+    assert_eq!(cfg.eos_token_id, 1);
+}
+
+#[test]
+fn test_recommended_generation_config_uses_generation_json() {
+    let model_dir = tempdir().unwrap();
+    let config_path = model_dir.path().join("generation_config.json");
+    fs::write(
+        &config_path,
+        r#"{"do_sample":true,"temperature":1.0,"top_k":64,"eos_token_id":[1,106,50]}"#,
+    )
+    .unwrap();
+
+    let cfg = load_recommended_generation_config(model_dir.path(), 32);
+    assert_eq!(cfg.max_new_tokens, 32);
+    assert_abs_diff_eq!(cfg.temperature, 1.0, epsilon = 1e-6);
+    assert_eq!(cfg.top_k, 64);
+    assert_eq!(cfg.eos_token_id, 1);
+}
+
+#[test]
+fn test_recommended_generation_config_respects_do_sample_false() {
+    let model_dir = tempdir().unwrap();
+    let config_path = model_dir.path().join("generation_config.json");
+    fs::write(
+        &config_path,
+        r#"{"do_sample":false,"temperature":1.0,"top_k":128,"eos_token_id":99}"#,
+    )
+    .unwrap();
+
+    let cfg = load_recommended_generation_config(model_dir.path(), 8);
+    assert_abs_diff_eq!(cfg.temperature, 0.0, epsilon = 1e-6);
+    assert_eq!(cfg.top_k, 128);
+    assert_eq!(cfg.eos_token_id, 99);
 }
 
 // sample_next_token tests
@@ -320,4 +471,237 @@ fn test_tiny_model_no_blocks_identity_path() {
         differs,
         "Different input tokens should produce different logit vectors"
     );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_forward_and_generate() {
+    let model = load_downloaded_gemma4_model();
+    let cfg = model.config().clone();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    assert_eq!(logits.shape(), &[input_ids.len(), cfg.vocab_size]);
+    assert!(logits.iter().all(|value| value.is_finite()));
+
+    let generated = model
+        .generate(&input_ids, &GenerationConfig::greedy(2))
+        .expect("run generation");
+    assert!(generated.len() >= input_ids.len() + 1);
+    assert!(generated
+        .iter()
+        .all(|token| (*token as usize) < cfg.vocab_size));
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_top10_tokens() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    let mut pairs: Vec<(usize, f32)> = logits
+        .row(logits.nrows() - 1)
+        .iter()
+        .enumerate()
+        .map(|(idx, &value)| (idx, value))
+        .collect();
+    pairs.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let top10: Vec<_> = pairs.into_iter().take(10).map(|(idx, _)| idx).collect();
+    assert_eq!(top10.as_slice(), GEMMA4_REFERENCE_TOP10.as_ref());
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_top1_token() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    let top_idx = logits
+        .row(logits.nrows() - 1)
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .map(|(idx, _)| idx)
+        .unwrap_or(0);
+    assert_eq!(
+        top_idx, GEMMA4_REFERENCE_TOP1_TOKEN,
+        "expected top token to match Gemma4 reference snapshot"
+    );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_top1_logit() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    let top1_logit = logits
+        .row(logits.nrows() - 1)
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert_abs_diff_eq!(top1_logit, GEMMA4_REFERENCE_TOP1_LOGIT, epsilon = 1e-3);
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_continuation_token() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let generated = model
+        .generate(&input_ids, &GenerationConfig::greedy(1))
+        .expect("run generation");
+    assert_eq!(
+        generated.last().copied(),
+        Some(GEMMA4_REFERENCE_CONTINUATION_1[0]),
+        "next token should match snapshot"
+    );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_top10_tokens_alt() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS_ALT.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    let mut pairs: Vec<(usize, f32)> = logits
+        .row(logits.nrows() - 1)
+        .iter()
+        .enumerate()
+        .map(|(idx, &value)| (idx, value))
+        .collect();
+    pairs.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let top10: Vec<_> = pairs.into_iter().take(10).map(|(idx, _)| idx).collect();
+    assert_eq!(top10.as_slice(), GEMMA4_REFERENCE_TOP10_ALT.as_ref());
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_top1_token_alt() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS_ALT.to_vec();
+
+    let logits = model.forward(&input_ids).expect("run forward");
+    let top_idx = logits
+        .row(logits.nrows() - 1)
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .map(|(idx, _)| idx)
+        .unwrap_or(0);
+    assert_eq!(
+        top_idx, GEMMA4_REFERENCE_TOP1_TOKEN_ALT,
+        "expected top token for alternate prompt to match Gemma4 reference snapshot"
+    );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_continuation_alt() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS_ALT.to_vec();
+
+    let generated = model
+        .generate(&input_ids, &GenerationConfig::greedy(3))
+        .expect("run generation");
+    assert_eq!(
+        generated.get(input_ids.len()..),
+        Some(GEMMA4_REFERENCE_CONTINUATION_ALT.as_ref()),
+        "alternate continuation should match HF greedy baseline"
+    );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_reference_two_token_continuation() {
+    let model = load_downloaded_gemma4_model();
+    let input_ids = GEMMA4_REFERENCE_INPUT_IDS.to_vec();
+
+    let generated = model
+        .generate(&input_ids, &GenerationConfig::greedy(2))
+        .expect("run generation");
+    assert_eq!(
+        generated.get(input_ids.len()..),
+        Some(GEMMA4_REFERENCE_CONTINUATION_2.as_ref()),
+        "first two continuation tokens should match HF greedy baseline"
+    );
+}
+
+#[test]
+#[ignore = "requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it"]
+fn test_downloaded_gemma4_checkpoint_matryoshka_mlp_widths() {
+    let model_dir = Path::new("experiments/gemma-4-E2B-it");
+    assert!(
+        model_dir.join("model.safetensors").exists() && model_dir.join("config.json").exists(),
+        "missing local Gemma 4 checkpoint files in experiments/gemma-4-E2B-it"
+    );
+
+    let loader = Gemma4Loader::open(model_dir).expect("open Gemma 4 checkpoint");
+    let cfg = &loader.config.text_config;
+
+    let first_shared = cfg.first_kv_shared_layer_idx();
+    assert!(cfg.use_double_wide_mlp);
+    assert!(cfg.hidden_size_per_layer_input <= cfg.hidden_size);
+    assert!(cfg.vocab_size_per_layer_input <= cfg.vocab_size);
+    assert_eq!(cfg.mlp_intermediate_size(0), cfg.intermediate_size);
+    assert!(first_shared > 0 && first_shared < cfg.num_hidden_layers);
+    assert!(cfg.is_kv_shared_layer(first_shared));
+    assert_eq!(
+        cfg.mlp_intermediate_size(first_shared),
+        cfg.intermediate_size * 2
+    );
+
+    let non_shared_layer_idx = first_shared.saturating_sub(1);
+    let full_layer_idx = cfg
+        .layer_types
+        .iter()
+        .position(|layer_type| matches!(layer_type, LayerType::FullAttention))
+        .expect("at least one full-attention layer");
+
+    let non_shared = loader
+        .load_layer(non_shared_layer_idx)
+        .expect("load non-shared layer");
+    let full_layer = loader
+        .load_layer(full_layer_idx)
+        .expect("load full-attention layer");
+    let shared_layer = loader
+        .load_layer(first_shared)
+        .expect("load kv-shared layer");
+
+    assert_eq!(
+        non_shared.mlp_gate.dim().0,
+        cfg.mlp_intermediate_size(non_shared_layer_idx),
+        "non-shared dense block should use base intermediate_size"
+    );
+    assert_eq!(
+        shared_layer.mlp_gate.dim().0,
+        cfg.mlp_intermediate_size(first_shared),
+        "shared dense block should use doubled intermediate_size when enabled"
+    );
+
+    let (full_heads, full_kv_heads, full_head_dim) = cfg.attention_dims(LayerType::FullAttention);
+    assert_eq!(
+        full_layer.k_proj.dim(),
+        (full_kv_heads * full_head_dim, cfg.hidden_size)
+    );
+    assert_eq!(
+        full_layer.q_proj.dim(),
+        (full_heads * full_head_dim, cfg.hidden_size)
+    );
+    assert_eq!(
+        full_layer.o_proj.dim(),
+        (cfg.hidden_size, full_heads * full_head_dim)
+    );
+    assert!(if cfg.attention_k_eq_v {
+        full_layer.v_proj.is_none()
+    } else {
+        full_layer.v_proj.is_some()
+    });
 }
