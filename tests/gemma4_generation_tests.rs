@@ -168,8 +168,10 @@ fn test_complete_model_from_parts_applies_config_logit_softcap() {
     let logits = model.forward(&[0]).unwrap();
     assert_eq!(logits.shape(), &[1, vocab_size]);
 
+    // hidden_size == 1: the final RMSNorm maps the scaled embedding to exactly
+    // 1.0, so pre-softcap logits equal the tied embedding column.
     let expected = Array1::from_vec(
-        [2.25, 3.0, 0.75, -2.0]
+        [1.5, 2.0, 0.5, -2.0]
             .iter()
             .map(|v| final_logit_softcap * (v / final_logit_softcap).tanh())
             .collect(),

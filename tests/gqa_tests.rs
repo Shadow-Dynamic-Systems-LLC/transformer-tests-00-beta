@@ -3,13 +3,11 @@
 //! TDD tests for GQA implementation (SDS-SMOL Phase 2).
 //! These tests are written FIRST to drive the implementation.
 
-use ndarray::{Array2, Array4};
 use approx::assert_relative_eq;
+use ndarray::{Array2, Array4};
 
 // Import types that will be implemented/modified
-use sds_quantization::attention::{
-    TernaryAttention, TernaryAttentionConfig, broadcast_kv,
-};
+use sds_quantization::attention::{broadcast_kv, TernaryAttention, TernaryAttentionConfig};
 use sds_quantization::rope::RoPEConfig;
 
 // ============================================================================
@@ -19,8 +17,7 @@ use sds_quantization::rope::RoPEConfig;
 /// Valid GQA config: 16 heads / 4 kv_heads = 4 groups
 #[test]
 fn test_gqa_config_validation() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     assert_eq!(config.n_heads, 16);
     assert_eq!(config.n_kv_heads, 4);
@@ -31,8 +28,7 @@ fn test_gqa_config_validation() {
 /// Valid GQA config: 32 heads / 8 kv_heads = 4 groups
 #[test]
 fn test_gqa_config_validation_32_heads() {
-    let config = TernaryAttentionConfig::new(4096, 32)
-        .with_kv_heads(8);
+    let config = TernaryAttentionConfig::new(4096, 32).with_kv_heads(8);
 
     assert_eq!(config.n_kv_groups(), 4);
 }
@@ -42,8 +38,7 @@ fn test_gqa_config_validation_32_heads() {
 #[should_panic(expected = "must divide evenly")]
 fn test_gqa_config_invalid_division() {
     // Invalid: 16 heads / 5 kv_heads doesn't divide evenly
-    TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(5);
+    TernaryAttentionConfig::new(2048, 16).with_kv_heads(5);
 }
 
 /// Invalid GQA config: kv_heads cannot exceed n_heads
@@ -51,15 +46,13 @@ fn test_gqa_config_invalid_division() {
 #[should_panic(expected = "cannot exceed")]
 fn test_gqa_config_invalid_kv_exceeds() {
     // Invalid: 20 kv_heads > 16 heads
-    TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(20);
+    TernaryAttentionConfig::new(2048, 16).with_kv_heads(20);
 }
 
 /// MHA config (n_kv_heads == n_heads) should work
 #[test]
 fn test_gqa_config_mha_fallback() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(16);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(16);
 
     assert_eq!(config.n_kv_groups(), 1); // Each KV head serves 1 Q head
 }
@@ -162,8 +155,7 @@ fn test_kv_broadcast_mha() {
 /// Test GQA weight shape calculations
 #[test]
 fn test_gqa_weight_shapes() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     // Q: [d_model, d_model] - full size
     assert_eq!(config.q_weight_shape(), (2048, 2048));
@@ -179,8 +171,7 @@ fn test_gqa_weight_shapes() {
 /// Test MHA weight shapes (n_kv_heads == n_heads)
 #[test]
 fn test_mha_weight_shapes() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(16); // MHA: same as n_heads
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(16); // MHA: same as n_heads
 
     // All projections should be [d_model, d_model]
     assert_eq!(config.q_weight_shape(), (2048, 2048));
@@ -193,8 +184,7 @@ fn test_mha_weight_shapes() {
 #[test]
 fn test_smollm3_weight_shapes() {
     // SmolLM3: d_model=2048, n_heads=16, n_kv_heads=4
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     // SmolLM3 K/V should be 2048 × 512
     assert_eq!(config.k_weight_shape(), (2048, 512));
@@ -208,8 +198,7 @@ fn test_smollm3_weight_shapes() {
 /// Test GQA attention forward produces correct output shape
 #[test]
 fn test_gqa_forward_shape() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     // Create weights with correct GQA shapes
     let q = Array2::from_shape_fn((2048, 2048), |(i, j)| {
@@ -236,8 +225,7 @@ fn test_gqa_forward_shape() {
 /// Test GQA forward with smaller dimensions
 #[test]
 fn test_gqa_forward_shape_small() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(2);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(2);
 
     let q = Array2::zeros((64, 64));
     let k = Array2::zeros((64, 32)); // Reduced for GQA
@@ -255,8 +243,7 @@ fn test_gqa_forward_shape_small() {
 /// Test GQA forward produces finite values
 #[test]
 fn test_gqa_forward_produces_finite() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(2);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(2);
 
     let q = Array2::from_shape_fn((64, 64), |(i, j)| {
         ((i * 17 + j * 13) % 100) as f32 / 100.0 - 0.5
@@ -290,8 +277,7 @@ fn test_gqa_forward_produces_finite() {
 fn test_gqa_memory_savings() {
     // Validate configs can be created (using _ prefix since we test memory manually)
     let _mha_config = TernaryAttentionConfig::new(2048, 16);
-    let _gqa_config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let _gqa_config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     // MHA: K,V weights = 2 * d_model * d_model = 2 * 2048 * 2048
     // GQA: K,V weights = 2 * d_model * (n_kv_heads * d_head) = 2 * 2048 * 512
@@ -305,8 +291,7 @@ fn test_gqa_memory_savings() {
 /// Test memory reduction calculation method
 #[test]
 fn test_gqa_memory_reduction_ratio() {
-    let config = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(4);
+    let config = TernaryAttentionConfig::new(2048, 16).with_kv_heads(4);
 
     // Should provide a method to calculate KV memory reduction
     let reduction_ratio = config.kv_memory_reduction_ratio();
@@ -317,19 +302,20 @@ fn test_gqa_memory_reduction_ratio() {
 #[test]
 fn test_gqa_memory_reduction_various_ratios() {
     // 16:8 ratio (50% of MHA)
-    let config_2x = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(8);
+    let config_2x = TernaryAttentionConfig::new(2048, 16).with_kv_heads(8);
     assert_relative_eq!(config_2x.kv_memory_reduction_ratio(), 0.5, epsilon = 1e-6);
 
     // 16:2 ratio (12.5% of MHA)
-    let config_8x = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(2);
+    let config_8x = TernaryAttentionConfig::new(2048, 16).with_kv_heads(2);
     assert_relative_eq!(config_8x.kv_memory_reduction_ratio(), 0.125, epsilon = 1e-6);
 
     // 16:1 ratio (6.25% of MHA) - MQA (multi-query attention)
-    let config_16x = TernaryAttentionConfig::new(2048, 16)
-        .with_kv_heads(1);
-    assert_relative_eq!(config_16x.kv_memory_reduction_ratio(), 0.0625, epsilon = 1e-6);
+    let config_16x = TernaryAttentionConfig::new(2048, 16).with_kv_heads(1);
+    assert_relative_eq!(
+        config_16x.kv_memory_reduction_ratio(),
+        0.0625,
+        epsilon = 1e-6
+    );
 }
 
 // ============================================================================
@@ -342,6 +328,7 @@ fn test_gqa_with_rope_config() {
     let rope_config = RoPEConfig {
         theta: 5_000_000.0,
         dim: 128,
+        rotary_pairs: 128 / 2,
         max_seq_len: 65536,
         scaling: None,
     };
@@ -360,6 +347,7 @@ fn test_gqa_forward_with_rope() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -399,8 +387,7 @@ fn test_gqa_forward_with_rope() {
 /// Test GQA with single KV head (MQA)
 #[test]
 fn test_gqa_single_kv_head() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(1);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(1);
 
     assert_eq!(config.n_kv_groups(), 4);
     assert_eq!(config.k_weight_shape(), (64, 16)); // [d_model, 1 * d_head]
@@ -418,8 +405,7 @@ fn test_gqa_config_default_mha() {
 /// Test GQA causal forward
 #[test]
 fn test_gqa_forward_causal() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(2);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(2);
 
     let q = Array2::zeros((64, 64));
     let k = Array2::zeros((64, 32));

@@ -6,11 +6,11 @@
 use ndarray::Array2;
 
 use sds_quantization::{
-    transformer::{TernaryModelConfig, TernaryBlockConfig, TernaryBlock, NormType},
     attention::{TernaryAttention, TernaryAttentionConfig},
+    layers::{FFNActivation, FFNType},
     rope::RoPEConfig,
+    transformer::{NormType, TernaryBlock, TernaryBlockConfig, TernaryModelConfig},
     weight_loader::WeightNames,
-    layers::{FFNType, FFNActivation},
 };
 
 // ============================================================================
@@ -105,8 +105,14 @@ fn test_smollm3_all_layer_weights() {
     assert!(names.layer_format.down_proj.contains("mlp.down_proj"));
 
     // Norm weights
-    assert!(names.layer_format.attn_norm_weight.contains("input_layernorm"));
-    assert!(names.layer_format.ffn_norm_weight.contains("post_attention_layernorm"));
+    assert!(names
+        .layer_format
+        .attn_norm_weight
+        .contains("input_layernorm"));
+    assert!(names
+        .layer_format
+        .ffn_norm_weight
+        .contains("post_attention_layernorm"));
     assert!(names.layer_format.attn_norm_bias.is_none()); // RMSNorm has no bias
 }
 
@@ -120,6 +126,7 @@ fn test_gqa_rope_config_interaction() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -140,14 +147,14 @@ fn test_gqa_rope_config_interaction() {
 /// Test GQA attention forward with different KV head counts
 #[test]
 fn test_gqa_forward_shape() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(2);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(2);
 
     // Create attention with GQA
     let q = Array2::from_shape_fn((64, 64), |(i, j)| {
         ((i * 17 + j * 13) % 100) as f32 / 100.0 - 0.5
     });
-    let k = Array2::from_shape_fn((64, 32), |(i, j)| { // Reduced for GQA
+    let k = Array2::from_shape_fn((64, 32), |(i, j)| {
+        // Reduced for GQA
         ((i * 19 + j * 11) % 100) as f32 / 100.0 - 0.5
     });
     let v = Array2::from_shape_fn((64, 32), |(i, j)| {
@@ -178,6 +185,7 @@ fn test_block_config_with_rope() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -272,6 +280,7 @@ fn test_block_gated_gqa_with_rope() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -307,12 +316,7 @@ fn test_block_gated_gqa_with_rope() {
         ((i * 41 + j) % 100) as f32 / 100.0 - 0.5
     });
 
-    let block = TernaryBlock::gated_gqa(
-        q, k, v, o,
-        gate, up, down,
-        None, None,
-        block_config,
-    );
+    let block = TernaryBlock::gated_gqa(q, k, v, o, gate, up, down, None, None, block_config);
 
     // Forward pass
     let x = Array2::from_shape_fn((8, d_model), |(i, j)| (i + j) as f32 * 0.01);
@@ -359,12 +363,7 @@ fn test_block_gated_gqa_without_rope() {
         ((i * 41 + j) % 100) as f32 / 100.0 - 0.5
     });
 
-    let block = TernaryBlock::gated_gqa(
-        q, k, v, o,
-        gate, up, down,
-        None, None,
-        block_config,
-    );
+    let block = TernaryBlock::gated_gqa(q, k, v, o, gate, up, down, None, None, block_config);
 
     let x = Array2::from_shape_fn((8, d_model), |(i, j)| (i + j) as f32 * 0.01);
     let output = block.forward(&x, 1, 8);
@@ -385,8 +384,17 @@ fn test_blocks_mixed_rope_pattern_gqa() {
         let block_config = config.block_config_for_layer(layer);
         let expected_rope = (layer % 4) != 3;
 
-        assert_eq!(block_config.use_rope, expected_rope, "Layer {} RoPE mismatch", layer);
-        assert_eq!(block_config.n_kv_heads, Some(4), "Layer {} KV heads mismatch", layer);
+        assert_eq!(
+            block_config.use_rope, expected_rope,
+            "Layer {} RoPE mismatch",
+            layer
+        );
+        assert_eq!(
+            block_config.n_kv_heads,
+            Some(4),
+            "Layer {} KV heads mismatch",
+            layer
+        );
     }
 }
 
@@ -397,8 +405,7 @@ fn test_blocks_mixed_rope_pattern_gqa() {
 /// Test that attention scores remain bounded with GQA
 #[test]
 fn test_attention_score_stability() {
-    let config = TernaryAttentionConfig::new(64, 4)
-        .with_kv_heads(2);
+    let config = TernaryAttentionConfig::new(64, 4).with_kv_heads(2);
 
     let q = Array2::from_shape_fn((64, 64), |(i, j)| {
         ((i * 17 + j * 13) % 100) as f32 / 100.0 - 0.5
@@ -421,7 +428,11 @@ fn test_attention_score_stability() {
 
     // All outputs should be bounded (not exploding)
     let max_val = output.iter().map(|&v| v.abs()).fold(0.0f32, f32::max);
-    assert!(max_val < 1000.0, "Output values exploding: max = {}", max_val);
+    assert!(
+        max_val < 1000.0,
+        "Output values exploding: max = {}",
+        max_val
+    );
 
     for &v in output.iter() {
         assert!(v.is_finite());

@@ -3,11 +3,11 @@
 //! TDD tests for the RoPE implementation (SDS-SMOL Phase 1).
 //! These tests are written FIRST to drive the implementation.
 
-use ndarray::{Array1, Array4};
 use approx::assert_relative_eq;
+use ndarray::{Array1, Array4};
 
 // Import types that will be implemented
-use sds_quantization::rope::{RoPEConfig, RoPECache, RoPEScaling, rotate_half};
+use sds_quantization::rope::{rotate_half, RoPECache, RoPEConfig, RoPEScaling};
 
 // ============================================================================
 // Test 1.1: RoPE frequency computation
@@ -19,6 +19,7 @@ fn test_rope_frequencies() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 8,
+        rotary_pairs: 8 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -45,6 +46,7 @@ fn test_rope_frequencies_smollm3_theta() {
     let config = RoPEConfig {
         theta: 5_000_000.0,
         dim: 128,
+        rotary_pairs: 128 / 2,
         max_seq_len: 1024,
         scaling: None,
     };
@@ -111,6 +113,7 @@ fn test_rope_relative_positions() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -127,7 +130,11 @@ fn test_rope_relative_positions() {
 
     let q_rot_10 = cache.apply_1d(&q, 10);
     let k_rot_15 = cache.apply_1d(&k, 15);
-    let score_1015: f32 = q_rot_10.iter().zip(k_rot_15.iter()).map(|(a, b)| a * b).sum();
+    let score_1015: f32 = q_rot_10
+        .iter()
+        .zip(k_rot_15.iter())
+        .map(|(a, b)| a * b)
+        .sum();
 
     // Same relative position (5) should give same score
     assert_relative_eq!(score_05, score_1015, epsilon = 1e-3);
@@ -139,6 +146,7 @@ fn test_rope_different_relative_positions() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -153,7 +161,11 @@ fn test_rope_different_relative_positions() {
     let score_01: f32 = q_rot_0.iter().zip(k_rot_1.iter()).map(|(a, b)| a * b).sum();
 
     let k_rot_10 = cache.apply_1d(&k, 10);
-    let score_010: f32 = q_rot_0.iter().zip(k_rot_10.iter()).map(|(a, b)| a * b).sum();
+    let score_010: f32 = q_rot_0
+        .iter()
+        .zip(k_rot_10.iter())
+        .map(|(a, b)| a * b)
+        .sum();
 
     // Different relative positions should give different scores
     assert!((score_01 - score_010).abs() > 0.01);
@@ -169,6 +181,7 @@ fn test_rope_output_shape() {
     let config = RoPEConfig {
         theta: 5_000_000.0,
         dim: 128,
+        rotary_pairs: 128 / 2,
         max_seq_len: 1024,
         scaling: None,
     };
@@ -192,6 +205,7 @@ fn test_rope_output_shape_minimal() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -241,6 +255,7 @@ fn test_rope_preserves_norm() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -262,6 +277,7 @@ fn test_rope_preserves_norm_various_positions() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 1000,
         scaling: None,
     };
@@ -276,7 +292,9 @@ fn test_rope_preserves_norm_various_positions() {
         assert!(
             (norm_before - norm_after).abs() < 1e-4,
             "Norm not preserved at position {}: {} vs {}",
-            pos, norm_before, norm_after
+            pos,
+            norm_before,
+            norm_after
         );
     }
 }
@@ -291,6 +309,7 @@ fn test_rope_cache_dimensions() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -307,6 +326,7 @@ fn test_rope_cache_values_bounded() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -331,6 +351,7 @@ fn test_rope_linear_scaling() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 4096,
         scaling: Some(RoPEScaling::Linear { factor: 2.0 }),
     };
@@ -346,6 +367,7 @@ fn test_rope_yarn_scaling() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 4096,
         scaling: Some(RoPEScaling::Yarn {
             factor: 2.0,
@@ -365,6 +387,7 @@ fn test_rope_yarn_frequency_interpolation() {
     let base = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -417,6 +440,7 @@ fn test_rope_position_zero() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };
@@ -439,6 +463,7 @@ fn test_rope_zero_input() {
     let config = RoPEConfig {
         theta: 10000.0,
         dim: 64,
+        rotary_pairs: 64 / 2,
         max_seq_len: 100,
         scaling: None,
     };

@@ -78,9 +78,7 @@ fn test_all_layers_pattern_count() {
 fn test_no_rope_layer_indices() {
     let config = TernaryModelConfig::smollm3_3b();
 
-    let no_rope_layers: Vec<usize> = (0..36)
-        .filter(|&i| !config.uses_rope(i))
-        .collect();
+    let no_rope_layers: Vec<usize> = (0..36).filter(|&i| !config.uses_rope(i)).collect();
 
     // Every 4th layer starting from 3: 3, 7, 11, 15, 19, 23, 27, 31, 35
     let expected = vec![3, 7, 11, 15, 19, 23, 27, 31, 35];
@@ -99,7 +97,10 @@ fn test_block_rope_config() {
     // Layer 0 should have RoPE
     let block0_config = model_config.block_config_for_layer(0);
     assert!(block0_config.use_rope, "Block 0 should use RoPE");
-    assert!(block0_config.rope_config.is_some(), "Block 0 should have RoPE config");
+    assert!(
+        block0_config.rope_config.is_some(),
+        "Block 0 should have RoPE config"
+    );
 
     // Layer 3 should NOT have RoPE
     let block3_config = model_config.block_config_for_layer(3);
@@ -116,8 +117,7 @@ fn test_block_rope_configs_multiple() {
         let expected_rope = (i % 4) != 3;
 
         assert_eq!(
-            block_config.use_rope,
-            expected_rope,
+            block_config.use_rope, expected_rope,
             "Block {} use_rope mismatch",
             i
         );
@@ -137,6 +137,7 @@ fn test_custom_rope_pattern() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -158,6 +159,7 @@ fn test_all_rope_pattern() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
@@ -173,8 +175,7 @@ fn test_all_rope_pattern() {
 /// Test no-RoPE pattern (all layers skip)
 #[test]
 fn test_no_rope_pattern() {
-    let config = TernaryModelConfig::new(100, 64, 4, 4, 256, 128)
-        .with_rope_pattern(vec![false]);
+    let config = TernaryModelConfig::new(100, 64, 4, 4, 256, 128).with_rope_pattern(vec![false]);
 
     for i in 0..4 {
         assert!(!config.uses_rope(i), "Layer {} should NOT use RoPE", i);
@@ -189,16 +190,20 @@ fn test_default_rope_pattern_with_rope_config() {
     let rope_config = RoPEConfig {
         theta: 10000.0,
         dim: 16,
+        rotary_pairs: 16 / 2,
         max_seq_len: 128,
         scaling: None,
     };
 
-    let config = TernaryModelConfig::new(100, 64, 4, 4, 256, 128)
-        .with_rope_config(rope_config);
+    let config = TernaryModelConfig::new(100, 64, 4, 4, 256, 128).with_rope_config(rope_config);
 
     // Without explicit pattern, all layers should use RoPE
     for i in 0..4 {
-        assert!(config.uses_rope(i), "Layer {} should use RoPE by default", i);
+        assert!(
+            config.uses_rope(i),
+            "Layer {} should use RoPE by default",
+            i
+        );
     }
 }
 
@@ -209,7 +214,11 @@ fn test_default_no_rope() {
 
     // Without RoPE config, uses_rope should return false
     for i in 0..4 {
-        assert!(!config.uses_rope(i), "Layer {} should NOT use RoPE without config", i);
+        assert!(
+            !config.uses_rope(i),
+            "Layer {} should NOT use RoPE without config",
+            i
+        );
     }
 }
 
@@ -237,7 +246,10 @@ fn test_smollm3_config_preset() {
 
     // RoPE pattern
     assert!(config.rope_pattern.is_some());
-    assert_eq!(config.rope_pattern.as_ref().unwrap(), &vec![true, true, true, false]);
+    assert_eq!(
+        config.rope_pattern.as_ref().unwrap(),
+        &vec![true, true, true, false]
+    );
 }
 
 /// Test SmolLM3 tie embeddings setting
@@ -250,8 +262,8 @@ fn test_smollm3_tie_embeddings() {
 /// Test SmolLM3 norm settings
 #[test]
 fn test_smollm3_norm_settings() {
-    use sds_quantization::transformer::NormType;
     use sds_quantization::layers::FFNType;
+    use sds_quantization::transformer::NormType;
 
     let config = TernaryModelConfig::smollm3_3b();
 
@@ -281,6 +293,5 @@ fn test_rope_pattern_beyond_layers() {
 #[should_panic]
 fn test_empty_rope_pattern_panics() {
     // Empty pattern should panic
-    TernaryModelConfig::new(100, 64, 4, 4, 256, 128)
-        .with_rope_pattern(vec![]);
+    TernaryModelConfig::new(100, 64, 4, 4, 256, 128).with_rope_pattern(vec![]);
 }

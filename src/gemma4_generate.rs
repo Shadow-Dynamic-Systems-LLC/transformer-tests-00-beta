@@ -331,6 +331,24 @@ impl TinyGemma4Model {
     }
 }
 
+/// Incremental-decode state for [`Gemma4Model`]: one FP32 K/V slot per block
+/// covering every token processed so far. KV-shared blocks keep `None`.
+pub struct Gemma4KvCache {
+    layers: Vec<Option<(Array2<f32>, Array2<f32>)>>,
+    len: usize,
+}
+
+impl Gemma4KvCache {
+    /// Number of token positions already in the cache.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
 /// Complete Gemma 4 text model assembled from real loaded transformer blocks.
 pub struct Gemma4Model {
     embed_tokens: Array2<f32>,
@@ -416,8 +434,72 @@ impl Gemma4Model {
         &self.config
     }
 
-    /// Run embedding, every real transformer block, final norm, and tied LM head.
+    /// Run embedding, every real transformer block, final norm, and tied LM head
+    /// over the whole sequence with no cache (the parity reference for
+    /// [`Self::forward_with_cache`]).
     pub fn forward(&self, token_ids: &[u32]) -> Result<Array2<f32>, String> {
+        let mut hidden = self.embed(token_ids)?;
+        let per_layer_input = self.compute_per_layer_inputs(token_ids, &hidden);
+        let mut shared_kv_states: HashMap<LayerType, (Array2<f32>, Array2<f32>)> = HashMap::new();
+        for block in &self.blocks {
+            let per_layer_input = per_layer_input
+                .as_ref()
+                .and_then(|inputs| inputs.get(block.layer_idx()))
+                .and_then(|value| value.as_ref());
+            hidden = block.forward_with_context(&hidden, per_layer_input, &mut shared_kv_states);
+        }
+        Ok(self.lm_head(hidden))
+    }
+
+    /// Empty cache sized for this model's blocks.
+    pub fn new_cache(&self) -> Gemma4KvCache {
+        Gemma4KvCache {
+            layers: vec![None; self.blocks.len()],
+            len: 0,
+        }
+    }
+
+    /// Process `token_ids` as the tokens at positions `cache.len()..`,
+    /// appending their K/V to `cache`. Returns logits for the new tokens only.
+    pub fn forward_with_cache(
+        &self,
+        token_ids: &[u32],
+        cache: &mut Gemma4KvCache,
+    ) -> Result<Array2<f32>, String> {
+        if cache.layers.len() != self.blocks.len() {
+            return Err(format!(
+                "cache has {} layer slots, model has {} blocks",
+                cache.layers.len(),
+                self.blocks.len()
+            ));
+        }
+        let mut hidden = self.embed(token_ids)?;
+        let per_layer_input = self.compute_per_layer_inputs(token_ids, &hidden);
+        let mut shared_kv_states: HashMap<LayerType, (Array2<f32>, Array2<f32>)> = HashMap::new();
+        let pos_offset = cache.len;
+        for (block, slot) in self.blocks.iter().zip(cache.layers.iter_mut()) {
+            let per_layer_input = per_layer_input
+                .as_ref()
+                .and_then(|inputs| inputs.get(block.layer_idx()))
+                .and_then(|value| value.as_ref());
+            let slot = if block.is_kv_shared_layer() {
+                None
+            } else {
+                Some(slot)
+            };
+            hidden = block.forward_cached(
+                &hidden,
+                per_layer_input,
+                &mut shared_kv_states,
+                slot,
+                pos_offset,
+            );
+        }
+        cache.len += token_ids.len();
+        Ok(self.lm_head(hidden))
+    }
+
+    fn embed(&self, token_ids: &[u32]) -> Result<Array2<f32>, String> {
         if token_ids.is_empty() {
             return Err("token_ids must not be empty".to_string());
         }
@@ -430,21 +512,16 @@ impl Gemma4Model {
             hidden.row_mut(row).assign(&self.embed_tokens.row(token));
         }
         hidden *= (self.config.hidden_size as f32).sqrt();
-        let per_layer_input = self.compute_per_layer_inputs(token_ids, &hidden);
-        let mut shared_kv_states: HashMap<LayerType, (Array2<f32>, Array2<f32>)> = HashMap::new();
-        for block in &self.blocks {
-            let per_layer_input = per_layer_input
-                .as_ref()
-                .and_then(|inputs| inputs.get(block.layer_idx()))
-                .and_then(|value| value.as_ref());
-            hidden = block.forward_with_context(&hidden, per_layer_input, &mut shared_kv_states);
-        }
-        hidden = rms_norm(&hidden, &self.final_norm_weight, self.config.rms_norm_eps);
+        Ok(hidden)
+    }
+
+    fn lm_head(&self, hidden: Array2<f32>) -> Array2<f32> {
+        let hidden = rms_norm(&hidden, &self.final_norm_weight, self.config.rms_norm_eps);
         let mut logits = hidden.dot(&self.embed_tokens.t());
         if let Some(cap) = self.logit_softcap {
             logits.mapv_inplace(|value| cap * (value / cap).tanh());
         }
-        Ok(logits)
+        logits
     }
 
     fn compute_per_layer_inputs(
@@ -542,14 +619,20 @@ impl Gemma4Model {
     }
 
     /// Autoregressive generation using greedy or seeded temperature/top-k sampling.
+    /// Prefills the prompt once, then decodes one token per step through the KV cache.
     pub fn generate(&self, input_ids: &[u32], cfg: &GenerationConfig) -> Result<Vec<u32>, String> {
         if input_ids.is_empty() {
             return Err("input_ids must not be empty".to_string());
         }
         let mut tokens = input_ids.to_vec();
         let mut rng = StdRng::seed_from_u64(cfg.seed);
-        for _ in 0..cfg.max_new_tokens {
-            let logits = self.forward(&tokens)?;
+        let mut cache = self.new_cache();
+        for step in 0..cfg.max_new_tokens {
+            let logits = if step == 0 {
+                self.forward_with_cache(input_ids, &mut cache)?
+            } else {
+                self.forward_with_cache(&tokens[tokens.len() - 1..], &mut cache)?
+            };
             let next = sample_next_token_with_rng(
                 &logits.row(logits.nrows() - 1).to_owned(),
                 cfg,
@@ -655,6 +738,82 @@ mod tests {
         model.per_layer_projection_norm = Some(Array1::ones(ple_dim));
 
         model
+    }
+
+    fn assert_rows_close(a: &Array2<f32>, b: &Array2<f32>, tol: f32) {
+        assert_eq!(a.dim(), b.dim());
+        for (x, y) in a.iter().zip(b.iter()) {
+            assert_abs_diff_eq!(x, y, epsilon = tol);
+        }
+    }
+
+    #[test]
+    fn test_kv_cache_matches_full_recompute() {
+        // Window 8 < sequence length so the sliding mask is exercised with
+        // absolute positions; prefill of 3 then single-token decode steps.
+        let model = tiny_model_with_ple(2, false, 2);
+        let tokens: Vec<u32> = vec![0, 1, 1, 0, 1, 0, 0, 1, 1, 0];
+        let full = model.forward(&tokens).unwrap();
+
+        let mut cache = model.new_cache();
+        let prefill = model.forward_with_cache(&tokens[..3], &mut cache).unwrap();
+        assert_rows_close(&prefill, &full.slice(s![..3, ..]).to_owned(), 1e-5);
+        for i in 3..tokens.len() {
+            let step = model
+                .forward_with_cache(&tokens[i..=i], &mut cache)
+                .unwrap();
+            assert_eq!(cache.len(), i + 1);
+            assert_rows_close(&step, &full.slice(s![i..=i, ..]).to_owned(), 1e-5);
+        }
+    }
+
+    #[test]
+    fn test_generate_greedy_matches_uncached_reference() {
+        let model = tiny_model_with_ple(2, false, 2);
+        let cfg = GenerationConfig::greedy(4).with_eos(u32::MAX);
+        let cached = model.generate(&[0, 1], &cfg).unwrap();
+        let mut reference = vec![0u32, 1];
+        for _ in 0..4 {
+            let logits = model.forward(&reference).unwrap();
+            reference.push(argmax(&logits.row(logits.nrows() - 1).to_owned()) as u32);
+        }
+        assert_eq!(cached, reference);
+    }
+
+    /// Real-checkpoint parity: `GEMMA4_MODEL_DIR=experiments/gemma-4-E2B-it cargo test --release
+    /// --lib real_checkpoint_kv_cache_parity -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_checkpoint_kv_cache_parity() {
+        let dir = std::env::var("GEMMA4_MODEL_DIR").expect("GEMMA4_MODEL_DIR unset");
+        let model = Gemma4Model::from_dir(Path::new(&dir)).expect("load checkpoint");
+        let tokens: Vec<u32> = vec![2, 3, 4, 106, 106];
+        let full = model.forward(&tokens).unwrap();
+        let mut cache = model.new_cache();
+        let mut max_err = 0f32;
+        let prefill = model.forward_with_cache(&tokens[..3], &mut cache).unwrap();
+        for (x, y) in prefill.iter().zip(full.slice(s![..3, ..]).iter()) {
+            max_err = max_err.max((x - y).abs());
+        }
+        for i in 3..tokens.len() {
+            let step = model
+                .forward_with_cache(&tokens[i..=i], &mut cache)
+                .unwrap();
+            for (x, y) in step.iter().zip(full.slice(s![i..=i, ..]).iter()) {
+                max_err = max_err.max((x - y).abs());
+            }
+        }
+        let last = full.row(full.nrows() - 1);
+        let top1 = argmax(&full.row(0).to_owned());
+        println!(
+            "kv-cache parity max_abs_err={max_err:e} top1(pos0)={top1} last_max={}",
+            last.iter().cloned().fold(f32::MIN, f32::max)
+        );
+        assert!(max_err < 1e-3, "max abs logit error {max_err}");
+        let greedy = model
+            .generate(&[2, 3, 4], &GenerationConfig::greedy(2).with_eos(u32::MAX))
+            .unwrap();
+        assert_eq!(greedy, vec![2, 3, 4, 106, 106]);
     }
 
     #[test]

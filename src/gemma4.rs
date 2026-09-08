@@ -44,7 +44,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use ndarray::{s, Array1, Array2};
+use ndarray::{s, Array1, Array2, Axis};
 use serde_json::Value;
 
 use crate::moe::{MoeExpert, MoeRouter, MoeSparseFFN};
@@ -816,11 +816,30 @@ impl Gemma4Block {
         per_layer_input: Option<&Array2<f32>>,
         shared_kv_states: &mut HashMap<LayerType, (Array2<f32>, Array2<f32>)>,
     ) -> Array2<f32> {
+        self.forward_cached(input, per_layer_input, shared_kv_states, None, 0)
+    }
+
+    /// Forward pass with an incremental KV cache.
+    ///
+    /// `input` rows are the tokens at absolute positions `pos_offset..`.
+    /// `cache` is this layer's slot holding rotated/normed K and V for every
+    /// token processed so far; non-shared layers append the new tokens to it
+    /// and attend over the full history. KV-shared layers own no slot: they
+    /// read the source layer's full cache from `shared_kv_states`, which the
+    /// storing layer fills with its post-append history.
+    pub fn forward_cached(
+        &self,
+        input: &Array2<f32>,
+        per_layer_input: Option<&Array2<f32>>,
+        shared_kv_states: &mut HashMap<LayerType, (Array2<f32>, Array2<f32>)>,
+        cache: Option<&mut Option<(Array2<f32>, Array2<f32>)>>,
+        pos_offset: usize,
+    ) -> Array2<f32> {
         let mut x = input.clone();
 
         // 1. Attention sub-block
         let x_norm = self.input_layernorm.forward(&x);
-        let mut attn_out = self.attention_forward(&x_norm, shared_kv_states);
+        let mut attn_out = self.attention_forward(&x_norm, shared_kv_states, cache, pos_offset);
         attn_out = self.post_attention_layernorm.forward(&attn_out);
         x = x + attn_out;
 
@@ -873,12 +892,14 @@ impl Gemma4Block {
         &self,
         x_norm: &Array2<f32>,
         shared_kv_states: &mut HashMap<LayerType, (Array2<f32>, Array2<f32>)>,
+        cache: Option<&mut Option<(Array2<f32>, Array2<f32>)>>,
+        pos_offset: usize,
     ) -> Array2<f32> {
         let seq_len = x_norm.nrows();
 
         // Compute Q, K, V projections
         let q = x_norm.dot(&self.q_proj.t()); // [seq, n_heads * head_dim]
-        let positions: Vec<usize> = (0..seq_len).collect();
+        let positions: Vec<usize> = (pos_offset..pos_offset + seq_len).collect();
         let q = self.apply_qk_norm(&q, &self.q_norm);
         let q = self.apply_rope_per_head(&q, self.n_heads, &positions);
 
@@ -905,6 +926,23 @@ impl Gemma4Block {
             let k = self.apply_qk_norm(&raw_k, &self.k_norm);
             let k = self.apply_rope_per_head(&k, self.n_kv_heads, &positions);
             let v = self.apply_rms_norm_no_scale(&raw_v);
+            // Prepend the cached history so K/V rows index absolute positions.
+            let (k, v) = match cache {
+                Some(slot) => {
+                    let (k, v) = match slot.take() {
+                        Some((ck, cv)) => (
+                            ndarray::concatenate(Axis(0), &[ck.view(), k.view()])
+                                .expect("kv cache column mismatch"),
+                            ndarray::concatenate(Axis(0), &[cv.view(), v.view()])
+                                .expect("kv cache column mismatch"),
+                        ),
+                        None => (k, v),
+                    };
+                    *slot = Some((k.clone(), v.clone()));
+                    (k, v)
+                }
+                None => (k, v),
+            };
             if self.store_full_length_kv {
                 shared_kv_states.insert(self.layer_type, (k.clone(), v.clone()));
             }
@@ -916,10 +954,11 @@ impl Gemma4Block {
 
         // Reshape for attention computation
         // Q: [seq, n_heads, head_dim]
-        // K, V: [seq, n_kv_heads, head_dim]
+        // K, V: [kv_len, n_kv_heads, head_dim]
+        let kv_len = k.nrows();
         let q_reshaped = reshape_for_attention(&q, seq_len, self.n_heads, self.head_dim);
-        let k_reshaped = reshape_for_attention(&k, seq_len, self.n_kv_heads, self.head_dim);
-        let v_reshaped = reshape_for_attention(&v, seq_len, self.n_kv_heads, self.head_dim);
+        let k_reshaped = reshape_for_attention(&k, kv_len, self.n_kv_heads, self.head_dim);
+        let v_reshaped = reshape_for_attention(&v, kv_len, self.n_kv_heads, self.head_dim);
 
         // Handle GQA: repeat KV heads if n_heads > n_kv_heads
         let kv_heads_per_q = self.n_heads / self.n_kv_heads;
@@ -935,7 +974,8 @@ impl Gemma4Block {
         };
 
         // Scaled dot-product attention
-        let attn_out = self.scaled_dot_product_attention(&q_reshaped, &k_expanded, &v_expanded);
+        let attn_out =
+            self.scaled_dot_product_attention(&q_reshaped, &k_expanded, &v_expanded, pos_offset);
 
         // Reshape back and apply output projection
         let attn_flat = reshape_from_attention(&attn_out, seq_len, self.n_heads * self.head_dim);
@@ -1029,11 +1069,11 @@ impl Gemma4Block {
     /// Scaled dot-product attention with optional sliding window mask.
     fn scaled_dot_product_attention(
         &self,
-        q: &Array2<f32>, // [seq, n_heads * head_dim]
-        k: &Array2<f32>, // [seq, n_heads * head_dim]
-        v: &Array2<f32>, // [seq, n_heads * head_dim]
+        q: &Array2<f32>,   // [q_len, n_heads * head_dim]
+        k: &Array2<f32>,   // [kv_len, n_heads * head_dim]
+        v: &Array2<f32>,   // [kv_len, n_heads * head_dim]
+        pos_offset: usize, // absolute position of q row 0
     ) -> Array2<f32> {
-        let _seq_len = q.nrows();
         let total_dim = q.ncols();
         let head_dim = total_dim / self.n_heads;
         // Gemma4 uses attention scaling = 1.0 (HF `Gemma4TextAttention.scaling = 1.0`).
@@ -1057,7 +1097,7 @@ impl Gemma4Block {
             let scores = q_h.dot(&k_h.t()) * scale;
 
             // Apply causal mask and optional sliding window
-            let masked_scores = self.apply_attention_mask(&scores);
+            let masked_scores = self.apply_attention_mask(&scores, pos_offset);
 
             // Softmax
             let attn_weights = softmax_2d(&masked_scores);
@@ -1072,12 +1112,16 @@ impl Gemma4Block {
     }
 
     /// Apply causal mask and optional sliding window mask to attention scores.
-    fn apply_attention_mask(&self, scores: &Array2<f32>) -> Array2<f32> {
-        let seq_len = scores.nrows();
+    ///
+    /// `scores` is `[q_len, kv_len]`; query row `i` sits at absolute position
+    /// `pos_offset + i`, key column `j` at absolute position `j`.
+    fn apply_attention_mask(&self, scores: &Array2<f32>, pos_offset: usize) -> Array2<f32> {
+        let (q_len, kv_len) = scores.dim();
         let mut masked = scores.clone();
 
-        for i in 0..seq_len {
-            for j in 0..seq_len {
+        for row in 0..q_len {
+            let i = pos_offset + row;
+            for j in 0..kv_len {
                 // Causal mask: no attending to future positions
                 let mut mask = j > i;
 
@@ -1093,7 +1137,7 @@ impl Gemma4Block {
                 }
 
                 if mask {
-                    masked[[i, j]] = f32::NEG_INFINITY;
+                    masked[[row, j]] = f32::NEG_INFINITY;
                 }
             }
         }
@@ -1126,6 +1170,11 @@ impl Gemma4Block {
     /// Get the layer type.
     pub fn layer_type(&self) -> LayerType {
         self.layer_type
+    }
+
+    /// Whether this layer reuses another layer's KV instead of owning a cache.
+    pub fn is_kv_shared_layer(&self) -> bool {
+        self.is_kv_shared_layer
     }
 
     /// Get the hidden size.

@@ -132,8 +132,19 @@ Transformers' `modeling_gemma4.py`:
 1. Wire the retained tokenizer assets into a text-facing example. This branch now
    supports `--text` mode via `tokenizer.json` and applies `chat_template.jinja`
    when present.
-2. Add a real incremental decode path with a KV cache. Current generation
-   recomputes the full sequence for every token.
+2. ~~Add a real incremental decode path with a KV cache.~~ **Done 2026-09-08
+   on the reference Mac.** `Gemma4Model::new_cache` / `forward_with_cache` append
+   per-layer FP32 K/V (post q/k-norm, post-RoPE, absolute-position indexed);
+   KV-shared layers read the storing layer's full history via
+   `shared_kv_states`. `generate` prefills once then decodes one token per
+   step. Parity vs. the uncached `forward` on the real E2B checkpoint
+   (`[2,3,4]` prefill + two single-token steps): max abs logit error `0.0`,
+   greedy `[2,3,4,106,106]`. Rerun with
+   `GEMMA4_MODEL_DIR=experiments/gemma-4-E2B-it cargo test --release --lib
+   real_checkpoint_kv_cache_parity -- --ignored --nocapture` (~17 s incl.
+   load on 64 GB M-series). Caches are never truncated to the sliding
+   window; sliding layers could drop rows older than `window` if memory
+   matters at long context.
 3. Stream or memory-map layers, retain BF16 where possible, or quantize on
    load. Header accounting shows 8.66 GiB of text tensors, which the current
    loader expands to about 17.31 GiB of resident FP32 arrays before
@@ -143,6 +154,19 @@ Transformers' `modeling_gemma4.py`:
    than a correctness target.
 5. Multimodal vision/audio wiring remains out of scope for the text-first
    milestone and should not block text checkpoint validation.
+
+## the reference Mac status (2026-09-08)
+
+- Full FP32 E2B load + forward works natively on the reference Mac (64 GB, arm64);
+  no cross-compilation needed.
+- `cargo test --release` is green again: four integration test targets
+  (`gqa_tests`, `rope_tests`, `selective_rope_tests`, `smollm3_e2e`) had
+  stopped compiling when `RoPEConfig` gained `rotary_pairs` in `0eee567`, and
+  `test_complete_model_from_parts_applies_config_logit_softcap` carried stale
+  expected logits from before the RMSNorm/softcap fixes.
+- The crate is **not** rustfmt-clean repo-wide. A bare `cargo fmt` (even with
+  file args, since rustfmt follows `mod` declarations) rewrites ~40 files;
+  format only via `rustfmt <file>` and keep unrelated files out of commits.
 
 ## Apple ARM64 assessment
 
