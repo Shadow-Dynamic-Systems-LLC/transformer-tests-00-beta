@@ -166,8 +166,7 @@ in probe timing, so omit this flag for throughput studies.
    Tried: guided chunking (chunks shrink toward the tail) — no measurable gain, reverted.
    Untried: prefetch hints, pinning pool workers to P-cores via QoS, and measuring whether
    the remaining ~45 ms matmul is bandwidth (weights) or the 3 loads/16 weights of x8
-   hitting L1 on E-cores. KV cache is re-concatenated every token (`ndarray::concatenate`):
-   fine at short context, O(n²) at long — preallocate.
+   hitting L1 on E-cores. KV cache is now preallocated (`KvCache`).
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
    Study this gap and larger contexts. Cold-storage load latency remains unmeasured.
