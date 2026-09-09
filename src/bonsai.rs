@@ -20,6 +20,7 @@
 use std::fs;
 use std::path::Path;
 
+pub mod attention_ctl;
 pub mod pool;
 pub mod repeat_probe;
 
@@ -1513,6 +1514,8 @@ impl BonsaiModel {
         let scale = 1.0 / (hd as f32).sqrt();
         let rep = nh / nkv;
         let mut out = Array2::zeros((seq, nh * hd));
+        // Declarative-attention visibility mask (empty on the parity path).
+        let hidden = attention_ctl::hidden_ranges();
         // One (head, token) step: causal softmax attention over the cache, then the gate.
         let head_token = |h: usize, t: usize, scores: &mut Vec<f32>, o: &mut [f32]| {
             let kh = h / rep;
@@ -1522,6 +1525,10 @@ impl BonsaiModel {
             let qv = &q_row.as_slice().unwrap()[h * hd..(h + 1) * hd];
             let mut max = f32::NEG_INFINITY;
             for (j, score) in scores.iter_mut().enumerate().take(last + 1) {
+                if !hidden.is_empty() && attention_ctl::is_hidden(&hidden, j) {
+                    *score = f32::NEG_INFINITY;
+                    continue;
+                }
                 let k_row = k.row(j);
                 let kv = &k_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
                 let s = qv.iter().zip(kv).map(|(a, b)| a * b).sum::<f32>() * scale;
@@ -1535,6 +1542,7 @@ impl BonsaiModel {
                 *score = (*score - max).exp();
                 denom += *score;
             }
+            attention_ctl::observe_mass(layer_index, h, qpos, &scores[..=last], denom);
             let g_row = gate.row(t);
             for (j, &score) in scores.iter().enumerate().take(last + 1) {
                 let w = score / denom;
@@ -1548,8 +1556,8 @@ impl BonsaiModel {
                 o[d] *= sigmoid(g_row[h * hd + d]);
             }
         };
-        if repeat_probe::active() {
-            // The repeat probe collects on the calling thread: stay serial.
+        if repeat_probe::active() || attention_ctl::mass_active() {
+            // The probes collect on the calling thread: stay serial.
             let mut scores = vec![0f32; kv_len];
             for h in 0..nh {
                 for t in 0..seq {

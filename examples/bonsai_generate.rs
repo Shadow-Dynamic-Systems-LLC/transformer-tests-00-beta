@@ -2,6 +2,13 @@
 //!
 //!   cargo run --release --example bonsai_generate -- PACK_DIR [--prompt TEXT] [--max-tokens N]
 //!       [--int8] [--think] [--raw] [--profile]
+//!       [--chunks a,b,c,...] [--mass-out FILE] [--da] [--hide a-b,...]
+//!
+//! Declarative-attention surfaces: `--chunks` gives context chunk boundaries as token
+//! positions (chunk i = [p_i, p_{i+1})); `--mass-out` writes per-step, per-layer,
+//! per-head softmax mass per chunk (JSON lines) during decode; `--da` parses
+//! <global>/<focus magic_chunks="..">/<local> tags from the output and hides the
+//! undeclared chunks from the attention layers; `--hide` applies a fixed mask.
 //!
 //! Renders the pack's `chat_template.jinja` (thinking off unless `--think`; `--raw`
 //! skips the template), prefills, then decodes one token per step, streaming text.
@@ -15,6 +22,7 @@ use std::time::Instant;
 
 use hf_chat_template::{minijinja::context, ChatTemplate};
 use ndarray::s;
+use sds_quantization::bonsai::attention_ctl::{self, Mode};
 use sds_quantization::bonsai::{
     finish_profile, set_int8_activations, start_profile, BonsaiModel, ProfileEntry,
 };
@@ -35,10 +43,13 @@ fn render_prompt(
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = PathBuf::from(args.first().ok_or("usage: bonsai_generate PACK_DIR [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw] [--profile]")?);
+    let dir = PathBuf::from(args.first().ok_or("usage: bonsai_generate PACK_DIR [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw] [--profile] [--chunks a,b,..] [--mass-out FILE] [--da] [--hide a-b,..]")?);
     let mut prompt = "What is the capital of France? Answer in one sentence.".to_string();
     let mut max_tokens = 64usize;
-    let (mut think, mut raw, mut profile) = (false, false, false);
+    let (mut think, mut raw, mut profile, mut da) = (false, false, false, false);
+    let mut chunks: Vec<(usize, usize)> = Vec::new();
+    let mut mass_out: Option<PathBuf> = None;
+    let mut hide: Vec<(usize, usize)> = Vec::new();
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -54,6 +65,26 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             "--think" => think = true,
             "--raw" => raw = true,
             "--profile" => profile = true,
+            "--da" => da = true,
+            "--chunks" => {
+                let b: Vec<usize> = args[i + 1]
+                    .split(',')
+                    .map(|v| v.trim().parse())
+                    .collect::<Result<_, _>>()?;
+                chunks = b.windows(2).map(|w| (w[0], w[1])).collect();
+                i += 1;
+            }
+            "--mass-out" => {
+                mass_out = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--hide" => {
+                for r in args[i + 1].split(',') {
+                    let (a, b) = r.split_once('-').ok_or("--hide expects a-b,...")?;
+                    hide.push((a.trim().parse()?, b.trim().parse()?));
+                }
+                i += 1;
+            }
             other => return Err(format!("unknown arg {other}").into()),
         }
         i += 1;
@@ -73,6 +104,10 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .and_then(|t| tokenizer.token_to_id(t))
         .ok_or("eos_token missing from tokenizer_config.json")?;
 
+    if da && chunks.is_empty() {
+        return Err("--da needs --chunks".into());
+    }
+    attention_ctl::set_hidden(hide.clone());
     let t0 = Instant::now();
     let model = BonsaiModel::load(&dir, None)?;
     let lm_head = model.lm_head.as_ref().ok_or("lm_head not loaded")?;
@@ -113,9 +148,31 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if profile {
         start_profile();
     }
+    if mass_out.is_some() {
+        attention_ctl::start_mass(chunks.clone());
+    }
+    // A tag already in the prompt seeds the state, so a run can start under a declared mask.
+    let mut mode = Mode::Global;
+    if da {
+        if let Some(m) = attention_ctl::parse_mode(&text) {
+            attention_ctl::set_hidden(attention_ctl::hidden_for(&m, &chunks));
+            mode = m;
+        }
+    }
+    let mut steps: Vec<(usize, Mode)> = Vec::new();
     while generated.len() < max_tokens && next != eos {
         generated.push(next);
         let s = tokenizer.decode(&generated, true)?;
+        if da {
+            // Transition on the last complete tag; the mask applies from the next step.
+            if let Some(m) = attention_ctl::parse_mode(&s) {
+                if m != mode {
+                    attention_ctl::set_hidden(attention_ctl::hidden_for(&m, &chunks));
+                    mode = m;
+                }
+            }
+            steps.push((ids.len() + generated.len(), mode.clone()));
+        }
         // Only flush text that later tokens can no longer alter (multi-byte pieces).
         if s.len() > printed && !s.ends_with('\u{fffd}') {
             write!(out, "{}", &s[printed..])?;
@@ -130,6 +187,40 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     out.flush()?;
     if profile {
         report("decode", generated.len(), finish_profile(), dt as f64);
+    }
+    if let Some(path) = mass_out {
+        let r = attention_ctl::finish_mass();
+        let mut f = std::io::BufWriter::new(fs::File::create(&path)?);
+        for row in &r.rows {
+            let m: Vec<String> = row.mass.iter().map(|v| format!("{v:.5}")).collect();
+            writeln!(
+                f,
+                "{{\"layer\":{},\"head\":{},\"pos\":{},\"mass\":[{}]}}",
+                row.layer,
+                row.head,
+                row.query_position,
+                m.join(",")
+            )?;
+        }
+        eprintln!(
+            "attention mass: {} rows over {} chunks -> {}",
+            r.rows.len(),
+            r.chunks.len(),
+            path.display()
+        );
+    }
+    if da {
+        let mut runs: Vec<(usize, usize, Mode)> = Vec::new();
+        for (pos, m) in steps {
+            match runs.last_mut() {
+                Some((_, end, last)) if *last == m => *end = pos,
+                _ => runs.push((pos, pos, m)),
+            }
+        }
+        for (a, b, m) in runs {
+            eprintln!("da: positions {a}..={b} {m:?}");
+        }
+        attention_ctl::set_hidden(Vec::new());
     }
     eprintln!(
         "decode {} tokens in {dt:.2}s = {:.2} tok/s{}",

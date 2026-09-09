@@ -92,6 +92,26 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
   scaling/rounding for exceptional affine groups. Do not remove that fallback.
 - Repo is not rustfmt-clean: use `rustfmt <file>`, never bare `cargo fmt`.
 
+## Sidecar / Declarative-Attention surfaces (`src/bonsai/attention_ctl.rs`)
+
+For the read-head experiments (docs/INFERENCE_SIDECAR_RESEARCH.md) and Declarative
+Attention (arXiv 2609.02737; Qwen-3.6-27B is Bonsai's base). All idle on the parity path.
+
+- `start_mass(chunks)` / `finish_mass()`: per (layer, head, query position) softmax mass per
+  context chunk + an outside bucket, collected on the calling thread (attention goes serial
+  while active, as with `repeat_probe`).
+- `set_hidden(ranges)`: key positions hidden from the 16 attention layers (GDN untouched).
+- `parse_mode` / `hidden_for`: the DA tag state machine (`<global>`, `<focus magic_chunks="2,7">`,
+  `<local>`, closing tags → global), transition on the closing `>`.
+- `bonsai_generate --chunks 0,2048,4096 [--mass-out FILE] [--da] [--hide a-b]`: chunk
+  boundaries are token positions; `--mass-out` writes JSON lines during decode; `--da` seeds
+  the mode from any tag in the prompt and follows tags in the output; `--hide` is a fixed mask.
+  The DA prompt format itself (tool-call transcript, "Magic Chunk N") is not built in yet —
+  it is in the paper's Appendix F.
+- Proposed first experiment: same prompt vanilla (`--mass-out`) and under the declared mask
+  (`--da`); compare per-chunk mass with the declared focus set. Disagreements are the
+  sidecar's training signal, weighted by task correctness.
+
 ## GEMV kernels (`src/bonsai.rs`, `mod neon`)
 
 - **Weight layout (2026-09-09, later)**: `QuantLinear` holds packed codes in the MLX word
