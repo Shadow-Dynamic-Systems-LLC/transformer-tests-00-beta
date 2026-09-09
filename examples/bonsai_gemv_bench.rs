@@ -1,9 +1,10 @@
 //! Micro-benchmark for `QuantLinear::matmul` on synthetic bit-planes at Bonsai shapes.
 //!
-//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8]
+//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--full-shapes]
 //!
 //! Prints ms per call and effective weight bandwidth (planes + scales) so decode
-//! tok/s can be projected without the 194 s model load.
+//! `--full-shapes` projects one decode step using every projection's multiplicity.
+//! Repeated synthetic weights stay hot in cache; this is not model throughput.
 
 use std::time::Instant;
 
@@ -22,7 +23,7 @@ fn synth(rows: usize, cols: usize, ternary: bool, seed: u64) -> QuantLinear {
     let words = rows * cols / 64;
     let mut st = seed;
     let sign: Vec<u64> = (0..words).map(|_| lcg(&mut st)).collect();
-    // ~2/3 of lanes non-zero, like the ternary pack.
+    // OR of two pseudorandom words gives approximately 75% nonzero lanes.
     let nonzero = ternary.then(|| (0..words).map(|_| lcg(&mut st) | lcg(&mut st)).collect());
     let scales: Vec<f32> = (0..rows * cols / group)
         .map(|_| 0.01 + (lcg(&mut st) % 1000) as f32 * 1e-5)
@@ -36,20 +37,41 @@ fn main() {
         sds_quantization::bonsai::set_int8_activations(true);
     }
     let seq: usize = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
-    let shapes = [(5120, 5120), (17408, 5120), (5120, 17408)];
+    assert!(seq > 0, "seq must be positive");
+    let full = args.iter().any(|a| a == "--full-shapes");
+    // (output rows, input columns, calls per full 64-layer decode step).
+    let shapes = [
+        (5120, 5120, 0),
+        (17408, 5120, 128),
+        (5120, 17408, 64),
+        (10240, 5120, 48),
+        (6144, 5120, 48),
+        (48, 5120, 96),
+        (12288, 5120, 16),
+        (1024, 5120, 32),
+        (5120, 6144, 64),
+        (248320, 5120, 1),
+    ];
+    println!(
+        "threads={} int8={} full_shapes={full} iterations=100",
+        rayon::current_num_threads(),
+        sds_quantization::bonsai::int8_activations()
+    );
     for ternary in [true, false] {
-        for &(rows, cols) in &shapes {
+        let mut projected = 0.0;
+        for &(rows, cols, count) in &shapes[..if full { shapes.len() } else { 3 }] {
             let q = synth(rows, cols, ternary, 7);
             let x =
                 Array2::from_shape_fn((seq, cols), |(s, c)| ((c * 7 + s) % 13) as f32 * 0.1 - 0.6);
             let y = q.matmul(&x);
-            let n = 20;
+            let n = 100;
             let t0 = Instant::now();
             let mut sink = 0f32;
             for _ in 0..n {
-                sink += q.matmul(&x)[[0, 0]];
+                sink += std::hint::black_box(q.matmul(std::hint::black_box(&x)))[[0, 0]];
             }
             let dt = t0.elapsed().as_secs_f64() / n as f64;
+            projected += dt * count as f64;
             let planes = rows * cols / 8 * if ternary { 2 } else { 1 };
             let bytes = planes + rows * cols / 128 * 4;
             println!(
@@ -59,6 +81,14 @@ fn main() {
                 bytes as f64 / dt / 1e9,
                 y[[0, 0]],
                 sink
+            );
+        }
+        if full {
+            println!(
+                "{} projection: {:.3} ms/step, {:.3} tok/s (matmuls only)",
+                if ternary { "ternary" } else { "binary" },
+                projected * 1e3,
+                seq as f64 / projected
             );
         }
     }

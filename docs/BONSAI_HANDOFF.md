@@ -13,8 +13,12 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Parity vs mlx-lm float32 on the ternary pack: embedding bit-exact, all 64 layers and logits
   ≈1e-5 relative, identical top-5 (`experiments/08_bonsai_weight_study/REPORT.md`,
   "Rust engine parity").
-- Speed (2026-09-09, M5 Pro 6P+12E): **3.9 tok/s** exact-f32 NEON decode, **6.8 tok/s** with
-  `--int8` activations, vs **32.9 tok/s** mlx-lm Metal. Load still ~190 s.
+- Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.7–2.1 s**, binary **1.3–1.7 s**
+  with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
+- Latest 3×32-step, 4-warmup controls: median **3.118 tok/s** f32, **6.419 tok/s** int8.
+  Profiled int8 median **7.278 tok/s**; between-run variability prevents a matched speedup claim.
+  Historical measurements: 3.9 / 6.8 tok/s CPU, **32.9 tok/s** mlx-lm Metal (not rerun).
+  See `experiments/08_bonsai_weight_study/LOADER_BENCHMARK.md` and its raw results.
 - int8 path (`set_int8_activations(true)`, probe `--int8`): per-128-group absmax int8
   activations + `sdot`. Drift vs oracle: layers ≤2.5e-2 rel, logits 1.3e-2, cos 0.99994,
   top-5 and 16 greedy tokens identical to the f32 path. Opt-in only; f32 path is exact (1e-5).
@@ -33,7 +37,7 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 | `experiments/bonsai/.venv/` | uv venv, Python 3.12: mlx 0.32.2, mlx-lm 0.31.3, transformers 5.16.1, torch 2.14 |
 | `experiments/08_bonsai_weight_study/dump_oracle.py` | dumps per-layer refs (`--f32` casts the model to float32; passes a causal mask to attention layers) |
 | `experiments/08_bonsai_weight_study/trace_layer0.py` | dumps layer-0 intermediates |
-| `examples/bonsai_probe.rs` | `PACK ORACLE [n_layers] [--decode N] [--trace]` parity + timing |
+| `examples/bonsai_probe.rs` | `PACK ORACLE [n_layers] [--decode N] [--int8] [--repeat N] [--warmup N] [--profile] [--trace] [--load-only]` |
 
 Stock mlx-lm runs the ternary pack but refuses the 1-bit pack (`bits 1 not supported`; needs the
 PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs unverified.
@@ -49,7 +53,9 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
 - Dumping mlx-lm layers directly needs `create_attention_mask(h, None)` for attention layers,
   `None` for GDN layers — otherwise references are non-causal.
 - Binary MLX packing: `scale = 2 s_g, bias = -s_g`; ternary: `scale = s_g, bias = -s_g`,
-  codes {0,1,2} (code 3 unused). `QuantLinear::from_mlx` derives `s_g` from the max code present.
+  codes {0,1,2} (code 3 rejected by the new loader). An F16-underflow exception in embedding
+  row 178519 violates the ternary relation; the new loader preserves `from_mlx`'s max-code
+  scaling/rounding for exceptional affine groups. Do not remove that fallback.
 - Repo is not rustfmt-clean: use `rustfmt <file>`, never bare `cargo fmt`.
 
 ## GEMV kernels (`src/bonsai.rs`, `mod neon`)
@@ -68,15 +74,29 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
   chunks stall. Row-blocking was skipped: loads are not the bottleneck.
 - Bench without loading the model: `cargo run --release --example bonsai_gemv_bench [-- seq] [--int8]`
   (synthetic planes at Bonsai shapes, prints ms and GB/s; `RAYON_NUM_THREADS=1` for per-core).
+  `--full-shapes` covers all 497 projection calls including the LM head, using 100 iterations.
+  One Rayon worker is not core-pinned; synthetic effective GB/s is not measured DRAM bandwidth.
 
 ## Next
 
-1. **Profile the non-matmul 30%**: int8 matmuls project to ~9 tok/s but decode measures 6.8;
-   GDN recurrence / attention / norms / the serial activation quantise are the suspects.
-2. **Loader**: build planes straight from the packed `u32` words (binary: sign = word bit;
-   ternary: sign = bit 1 of each 2-bit code, nz = code != 1) instead of materialising `u8`
-   codes; drop `bias` after deriving `s_g`. Load should fall from 190 s to well under a minute.
-   Independent of kernel work — good to delegate.
+Research direction: [inference sidecars](INFERENCE_SIDECAR_RESEARCH.md) captures the
+operation-focused observation → evaluation → detector-training proposal and its
+boundaries. Fable can continue execution optimization independently of that work.
+
+Opt-in first compression probe: `bonsai_probe ... --decode 32 --warmup 4 --int8
+--repeat-probe` records values occurring >4 times within a head's pre-softmax
+score row, without changing tensors or weights. See
+`experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
+in probe timing, so omit this flag for throughput studies.
+
+1. **Small-projection scheduling**: profiling is now implemented (`--profile`, decode only).
+   Int8 matmul calls consume ~90% at short context, recurrence ~6%, activation preparation
+   ~1.5% (nested within matmul). The 48×5120 control projections take 90 µs with 18 workers
+   vs 14 µs with one, 96 calls/step. Try a serial cutoff and verify actual engine throughput.
+2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
+   real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
+   Study this gap and larger contexts; it is not all non-matmul overhead. Loader work is done;
+   cold-storage load latency remains unmeasured.
 3. **int8 accuracy knobs** if 1e-2 drift is too much: per-64 activation groups (2 extra ops
    per 64 lanes), or keep down_proj (17408-wide, heavy-tailed) on the f32 path.
 4. Tokenizer + chat template in a `bonsai_generate` example (tokenizer.json is in each pack;

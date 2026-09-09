@@ -1,0 +1,619 @@
+   Compiling sds_quantization v0.1.0 (<repo>)
+warning: unused variable: `head_dim`
+    --> src/bitnet.rs:1217:13
+     |
+1217 |         let head_dim = 4;
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_head_dim`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `scale`
+    --> src/bitnet.rs:1300:13
+     |
+1300 |         let scale = (head_dim as f32).sqrt().recip();
+     |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_scale`
+
+warning: `sds_quantization` (lib test) generated 2 warnings (run `cargo fix --lib -p sds_quantization --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.83s
+     Running unittests src/lib.rs (target/debug/deps/sds_quantization-7ce69aff3fe4a83a)
+
+running 302 tests
+test attention::ternary_attention_tests::test_ternary_attention_config ... ok
+test attention::tests::test_compute_qk_scores_multi_head ... ok
+test attention::tests::test_attention_config_gpt2_small ... ok
+test attention::tests::test_attention_config_new ... ok
+test attention::tests::test_compute_per_token_scales ... ok
+test attention::tests::test_compute_per_head_scales ... ok
+test attention::tests::test_compute_qk_scores_int32_basic ... ok
+test attention::tests::test_quantize_with_global_scale ... ok
+test attention::tests::test_quantized_attention_new ... ok
+test attention::tests::test_create_kv_cache ... ok
+test attention::tests::test_attention_config_invalid - should panic ... ok
+test attention::tests::test_quantized_attention_builders ... ok
+test attention::tests::test_reconstruct_scores_global_scale ... ok
+test attention::tests::test_quantized_attention_forward_fp32 ... ok
+test attention::tests::test_reconstruct_scores_per_head ... ok
+test attention::tests::test_quantized_tensor_dequantize ... ok
+test attention_calibration::tests::test_fixed_alpha_strategy ... ok
+test attention_calibration::tests::test_find_optimal_alpha_mse ... ok
+test attention::tests::test_quantized_attention_project_qkv ... ok
+test attention_calibration::tests::test_attention_projection_calibration_new ... ok
+test attention_calibration::tests::test_head_statistics_new ... ok
+test attention_calibration::tests::test_ratio_threshold_strategy ... ok
+test attention::tests::test_score_computation_roundtrip ... ok
+test bitnet::tests::test_bitnet_config_from_json ... ok
+test bitnet::tests::test_bitnet_config_head_dim ... ok
+test bitnet::tests::test_bitnet_kv_cache_all_layers_start_empty ... ok
+test bitnet::tests::test_bitnet_kv_cache_correct_layer_count ... ok
+test bitnet::tests::test_causal_sdpa_single_token ... ok
+test bitnet::tests::test_decode_sdpa_matches_causal_sdpa_last_row ... ok
+test bitnet::tests::test_decode_sdpa_single_cached_position ... ok
+test bitnet::tests::test_decode_sdpa_two_equal_score_positions ... ok
+test attention::tests::test_quantized_attention_forward_prefill ... ok
+test bitnet::tests::test_expand_kv_heads ... ok
+test attention::tests::test_quantized_attention_score_error ... ok
+test bitnet::tests::test_layer_kv_cache_append_increases_len ... ok
+test attention::tests::test_forward_decode_basic ... ok
+test bitnet::tests::test_layer_kv_cache_starts_empty ... ok
+test bitnet::tests::test_layer_kv_cache_stores_values_correctly ... ok
+test bitnet::tests::test_relu2_negative ... ok
+test bitnet::tests::test_relu2_positive ... ok
+test bitnet::tests::test_relu2_zero ... ok
+test bitnet::tests::test_unpack_all_zero_weight ... ok
+test bitnet::tests::test_unpack_mixed ... ok
+test bitnet::tests::test_unpack_negative ... ok
+test bitnet::tests::test_unpack_positive ... ok
+test bitnet::tests::test_unpack_shape_multi_row_col ... ok
+test bonsai::repeat_probe::tests::threshold_bit_identity_and_read_only_observation ... ok
+test attention_calibration::tests::test_calibrate_attention ... ok
+test bonsai::repeat_probe::tests::collection_is_bounded_and_resettable ... ok
+test attention_calibration::tests::test_qtc_v2_serialization ... ok
+test bonsai::tests::packed_loader_preserves_underflow_group_rounding ... ok
+test bonsai::tests::rope_rotates_pairs_i_and_i_plus_half ... ok
+test bonsai::tests::packed_loader_rejects_invalid_encodings ... ok
+test calibration::tests::test_compute_channel_statistics ... ok
+test calibration::tests::test_calibrate_projection_fast ... ok
+test calibration::tests::test_compute_model_hash_changes ... ok
+test calibration::tests::test_compute_model_hash_deterministic ... ok
+test calibration::tests::test_find_ab_outliers ... ok
+test bonsai::tests::cached_loader_reads_safetensors_and_checks_shapes ... ok
+test calibration::tests::test_needs_recalibration ... ok
+test calibration::tests::test_pattern_based_alpha_high_ratio ... ok
+test calibration::tests::test_qtc_save_and_load ... ok
+test attention::tests::test_prefill_decode_consistency ... ok
+test bonsai::tests::int8_matmul_tracks_f32 ... ok
+test bonsai::tests::row_dot_matches_scalar_reference ... ok
+test bonsai::tests::quant_linear_matches_dense_reference ... ok
+test data_generation::tests::test_different_seeds_produce_different_data ... ok
+test attention::tests::test_init_kv_cache_from_prefill ... ok
+test comparison::tests::test_performance_metrics_positive ... ok
+test data_generation::tests::test_generate_gaussian_dimensions ... ok
+test data_generation::tests::test_generate_mixed_dimensions ... ok
+test data_generation::tests::test_no_seed_produces_different_data ... ok
+test data_generation::tests::test_small_dimensions ... ok
+test data_generation::tests::test_reproducibility_with_seed ... ok
+test attention::ternary_attention_tests::test_ternary_attention_creation ... ok
+test comparison::tests::test_compare_distributions ... ok
+test evaluation::tests::test_evaluate_scaling_basic ... ok
+test attention_calibration::tests::test_score_statistics ... ok
+test bonsai::tests::packed_loader_matches_affine_reference ... ok
+test evaluation::tests::test_mismatched_dimensions - should panic ... ok
+test evaluation::tests::test_different_matrix_sizes ... ok
+test evaluation::tests::test_max_values_positive ... ok
+test evaluation::tests::test_scaling_preserves_product ... ok
+test gemma4::tests::test_dense_checkpoint_fields_default ... ok
+test attention::tests::test_forward_decode_multiple_steps ... ok
+test gemma4::tests::test_invalid_json ... ok
+test gemma4::tests::test_downloaded_gemma4_e2b_config_parses_expected_fields ... ok
+test gemma4::tests::test_layer_types_length_must_match_num_hidden_layers ... ok
+test gemma4::tests::test_minimal_parse ... ok
+test gemma4::tests::test_sparse_defaults_double_wide_mlp_false ... ok
+test gemma4::tests::test_sparse_missing_num_global_kv_heads_defaults_to_num_kv_heads ... ok
+test gemma4::tests::test_sparse_moe_intermediate_falls_back_to_expert_field ... ok
+test gemma4::tests::test_sparse_optional_fields_default_when_missing ... ok
+test evaluation::tests::test_mse_decreases_with_higher_bits ... ok
+test gemma4::tests::test_sparse_parses_double_wide_mlp ... ok
+test gemma4::tests::test_sparse_parses_final_logit_softcapping ... ok
+test gemma4::tests::test_unknown_layer_type ... ok
+test gemma4_generate::tests::real_checkpoint_kv_cache_parity ... ignored
+test evaluation::tests::test_ratio_max_xw_positive ... ok
+test evaluation::tests::test_alpha_grid_ordering ... ok
+test gemma4_generate::tests::test_compute_per_layer_inputs_shared_ple_projection_rows ... ok
+test gemma4_generate::tests::test_compute_per_layer_inputs_allows_truncated_projection_rows ... ok
+test gemma4_generate::tests::test_compute_per_layer_inputs_shared_ple_layer_inputs ... ok
+test gemma4_generate::tests::test_compute_per_layer_inputs_uses_flattened_per_layer_projection ... ok
+test gemma4::tests::test_non_moe_block_treats_post_ffn_norm_1_as_optional ... ok
+test comparison::tests::test_compare_scaling_families ... ok
+test gemma4_generate::tests::test_kv_cache_matches_full_recompute ... ok
+test gemma4_generate::tests::test_generate_greedy_matches_uncached_reference ... ok
+test comparison::tests::test_alpha_sensitivity ... ok
+test inference::tests::test_generation_config ... ok
+test evaluation::tests::test_gaussian_mixed_mode ... ok
+test attention::ternary_attention_tests::test_ternary_attention_produces_finite ... ok
+test inference::tests::test_rng_different_seeds ... ok
+test inference::tests::test_rng_reproducibility ... ok
+test inference::tests::test_sampling_config ... ok
+test attention::ternary_attention_tests::test_ternary_attention_causal ... ok
+test evaluation::tests::test_evaluate_both_variants ... ok
+test kernels::dispatch::tests::test_dispatch_dot_i32 ... ok
+test kernels::dispatch::tests::test_dispatch_gemv ... ok
+test kernels::dispatch::tests::test_dispatch_matches_scalar ... ok
+test kernels::dispatch::tests::test_dispatch_max_abs ... ok
+test kernels::scalar::tests::test_dequantize_basic ... ok
+test kernels::dispatch::tests::test_simd_level_name ... ok
+test kernels::scalar::tests::test_determinism ... ok
+test kernels::scalar::tests::test_dot_i32_basic ... ok
+test kernels::scalar::tests::test_dot_i32_to_i64 ... ok
+test kernels::scalar::tests::test_gemm_batch ... ok
+test kernels::scalar::tests::test_gemv_basic ... ok
+test kernels::scalar::tests::test_max_abs_basic ... ok
+test kernels::scalar::tests::test_max_abs_eps ... ok
+test kernels::scalar::tests::test_quantize_basic ... ok
+test kernels::scalar::tests::test_quantize_dequantize_roundtrip ... ok
+test kernels::scalar::tests::test_scale_broadcast_div ... ok
+test kernels::scalar::tests::test_scale_broadcast_mul ... ok
+test kernels::ternary::tests::test_bitplane_matches_scalar ... ok
+test kernels::ternary::tests::test_accumulation_range ... ok
+test kernels::ternary::tests::test_bitplane_matches_scalar_unaligned_rows ... ok
+test kernels::ternary::tests::test_gemv_basic ... ok
+test kernels::ternary::tests::test_lut_build ... ok
+test kernels::ternary::tests::test_dispatch ... ok
+test kernels::ternary::tests::test_scalar_dot_basic ... ok
+test kv_cache::tests::test_cached_dequantization_uses_per_token_scales ... ok
+test kernels::ternary::tests::test_lut_gemv_matches_scalar ... ok
+test kv_cache::tests::test_combine_scales_for_sequence ... ok
+test kv_cache::tests::test_extract_scale_for_position ... ok
+test kv_cache::tests::test_kv_cache_append ... ok
+test kv_cache::tests::test_kv_cache_batch_mismatch_error ... ok
+test kv_cache::tests::test_kv_cache_config_builders ... ok
+test kv_cache::tests::test_kv_cache_config_new ... ok
+test attention::ternary_attention_tests::test_ternary_attention_error_bounded ... ok
+test kv_cache::tests::test_kv_cache_full_error ... ok
+test attention::tests::test_quantized_attention_quantized_vs_fp32_accuracy ... ok
+test kv_cache::tests::test_kv_cache_append_multiple ... ok
+test kv_cache::tests::test_kv_cache_new ... ok
+test kv_cache::tests::test_kv_cache_get_k_v ... ok
+test kv_cache::tests::test_kv_cache_reset ... ok
+test kv_cache::tests::test_kv_cache_select_batch ... ok
+test kv_cache::tests::test_kv_cache_from_prefill ... ok
+test kv_cache::tests::test_kv_cache_with_per_head_scales ... ok
+test kv_cache::tests::test_kv_cache_incremental_decode_simulation ... ok
+test attention::ternary_attention_tests::test_ternary_attention_forward_shape ... ok
+test layers::ffn_tests::test_gated_ffn_creation ... ok
+test inference::tests::test_context_length_limit ... ok
+test inference::tests::test_engine_creation ... ok
+test layers::ternary_tests::test_forward_produces_finite_values ... ok
+test layers::ternary_tests::test_forward_shape ... ok
+test layers::ternary_tests::test_lut_mode ... ok
+test data_generation::tests::test_generate_mixed_per_channel_variance ... ok
+test layers::ternary_tests::test_quantization_error_is_bounded ... ok
+test layers::ternary_tests::test_sparsity ... ok
+test layers::ternary_tests::test_ternary_b_creation ... ok
+test layers::ternary_tests::test_ternary_linear_creation ... ok
+test layers::ternary_tests::test_with_per_channel_scales ... ok
+test layers::tests::test_alpha_affects_output ... ok
+test layers::tests::test_alpha_length_mismatch - should panic ... ok
+test layers::tests::test_forward_approximates_fp32 ... ok
+test layers::tests::test_forward_dequantizes_to_fp32_scale ... ok
+test layers::tests::test_forward_shape ... ok
+test layers::tests::test_forward_with_alpha ... ok
+test layers::tests::test_fp32_forward ... ok
+test layers::tests::test_quantization_error_is_finite ... ok
+test layers::tests::test_quantized_linear_creation ... ok
+test layers::tests::test_with_name ... ok
+test mlx_quant::tests::config_parses_quantization_block ... ok
+test mlx_quant::tests::dequantize_binary_bonsai_convention ... ok
+test mlx_quant::tests::pack_unpack_roundtrip_1_and_2_bits ... ok
+test mlx_quant::tests::unpack_is_little_endian_lowest_bits_first ... ok
+test moe::tests::test_scaled_moe_applies_per_expert_output_scale ... ok
+test moe::tests::test_silu_at_zero ... ok
+test moe::tests::test_silu_positive_monotonic ... ok
+test moe::tests::test_softmax_all_positive ... ok
+test moe::tests::test_softmax_sums_to_one ... ok
+test norms::tests::test_gelu ... ok
+test norms::tests::test_gelu_array ... ok
+test norms::tests::test_layernorm_basic ... ok
+test norms::tests::test_layernorm_unit_variance ... ok
+test norms::tests::test_layernorm_zero_mean ... ok
+test norms::tests::test_relu ... ok
+test norms::tests::test_rmsnorm_basic ... ok
+test norms::tests::test_rmsnorm_normalized_rms ... ok
+test norms::tests::test_silu ... ok
+test norms::tests::test_silu_array ... ok
+test norms::tests::test_softmax_1d ... ok
+test norms::tests::test_softmax_2d ... ok
+test quantization::tests::test_different_bit_widths ... ok
+test quantization::tests::test_eps_prevents_division_by_zero ... ok
+test quantization::tests::test_invalid_axis - should panic ... ok
+test quantization::tests::test_invalid_bits_too_large - should panic ... ok
+test quantization::tests::test_invalid_bits_too_small - should panic ... ok
+test quantization::tests::test_per_axis_dequantization ... ok
+test quantization::tests::test_per_axis_quantization_axis_0 ... ok
+test quantization::tests::test_per_axis_quantization_axis_1 ... ok
+test quantization::tests::test_per_axis_quantization_non_square_axis_0 ... ok
+test quantization::tests::test_per_axis_quantization_non_square_axis_1 ... ok
+test quantization::tests::test_quantization_clipping ... ok
+test quantization::tests::test_quantization_error_bound ... ok
+test quantization::tests::test_quantization_mathematical_definition ... ok
+test quantization::tests::test_quantization_reconstruction ... ok
+test quantization::tests::test_symmetric_property ... ok
+test data_generation::tests::test_generate_gaussian_statistics ... ok
+test rope::tests::test_inv_freq_computation ... ok
+test rope::tests::test_linear_scaling ... ok
+test rope::tests::test_relative_position_property ... ok
+test rope::tests::test_rope_cache_dimensions ... ok
+test rope::tests::test_rope_position_zero ... ok
+test rope::tests::test_rope_preserves_norm ... ok
+test rope::tests::test_rotate_half_8_elements ... ok
+test rope::tests::test_rotate_half_basic ... ok
+test rope::tests::test_smollm3_config ... ok
+test safetensors::tests::test_bf16_to_f32_known_values ... ok
+test safetensors::tests::test_f16_to_f32_known_values ... ok
+test safetensors::tests::test_higher_rank_flattened ... ok
+test safetensors::tests::test_inspect ... ok
+test safetensors::tests::test_list_shards ... ok
+test safetensors::tests::test_load_file_bf16 ... ok
+test safetensors::tests::test_load_file_f32 ... ok
+test safetensors::tests::test_load_sharded ... ok
+test safetensors::tests::test_load_tensor_1d ... ok
+test safetensors::tests::test_load_tensor_2d ... ok
+test safetensors::tests::test_parse_header_basic ... ok
+test scaling::tests::test_scaling_invariance ... ok
+test scaling::tests::test_sq_split_alpha_one ... ok
+test scaling::tests::test_sq_split_alpha_zero ... ok
+test scaling::tests::test_sq_split_invalid_alpha_large - should panic ... ok
+test scaling::tests::test_sq_split_invalid_alpha_negative - should panic ... ok
+test scaling::tests::test_sq_split_mathematical_definition ... ok
+test scaling::tests::test_sq_split_mismatched_lengths - should panic ... ok
+test scaling::tests::test_sq_unified_alpha_one ... ok
+test scaling::tests::test_sq_unified_alpha_zero ... ok
+test scaling::tests::test_sq_unified_invalid_alpha - should panic ... ok
+test scaling::tests::test_sq_unified_mathematical_definition ... ok
+test scaling::tests::test_sq_unified_mismatched_lengths - should panic ... ok
+test layers::ffn_tests::test_standard_ffn_creation ... ok
+test ternary::tests::test_dequantize_roundtrip ... ok
+test layers::ffn_tests::test_ffn_produces_finite ... ok
+test ternary::tests::test_per_channel_quantization ... ok
+test ternary::tests::test_row_byte_access ... ok
+test ternary::tests::test_row_byte_access_unaligned ... ok
+test layers::ffn_tests::test_ffn_error_bounded ... ok
+test rope::tests::test_apply_qk_shapes ... ok
+test ternary::tests::test_ternary_a_basic ... ok
+test ternary::tests::test_ternary_a_bitplane_encoding ... ok
+test ternary::tests::test_ternary_b_thresholding ... ok
+test ternary::tests::test_ternary_enum ... ok
+test ternary::tests::test_transpose ... ok
+test ternary::tests::test_zero_weights ... ok
+test transformer::tests::test_block_config ... ok
+test data_generation::tests::test_large_dimensions ... ok
+test layers::ffn_tests::test_memory_usage ... ok
+test layers::ternary_tests::test_memory_bytes ... ok
+test ternary::tests::test_sparsity_increases_with_threshold ... ok
+test transformer::tests::test_model_config ... ok
+test layers::ffn_tests::test_gated_ffn_forward_shape ... ok
+test layers::ffn_tests::test_standard_ffn_forward_shape ... ok
+test transformer::tests::test_block_standard_creation ... ok
+test ternary::tests::test_compression_ratio ... ok
+test transformer::tests::test_model_embed ... ok
+test transformer::tests::test_norm_wrapper ... ok
+test inference::tests::test_perplexity_computation ... ok
+test weight_loader::tests::test_loader_config_builder ... ok
+test weight_loader::tests::test_loader_config_default ... ok
+test weight_loader::tests::test_missing_weight_error ... ok
+test weight_loader::tests::test_weight_container ... ok
+test weight_loader::tests::test_weight_names_gpt2 ... ok
+test weight_loader::tests::test_weight_names_llama ... ok
+test transformer::tests::test_block_causal_forward ... ok
+test transformer::tests::test_model_memory_bytes ... ok
+test transformer::tests::test_block_forward_produces_finite ... ok
+test transformer::tests::test_block_forward_shape ... ok
+test weight_loader::tests::test_build_model_with_synthetic_weights ... ok
+test transformer::tests::test_model_causal_forward ... ok
+test transformer::tests::test_model_forward ... ok
+test transformer::tests::test_model_forward_produces_finite ... ok
+test transformer::tests::test_model_next_token_logits ... ok
+test inference::tests::test_greedy_generation ... ok
+test inference::tests::test_exclude_prompt ... ok
+test inference::tests::test_generation_stats ... ok
+test ternary::tests::test_memory_efficiency ... ok
+test inference::tests::test_top_k_generation ... ok
+test inference::tests::test_batch_generation ... ok
+test inference::tests::test_reproducibility_with_seed ... ok
+test inference::tests::test_eos_stopping ... ok
+
+test result: ok. 301 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.71s
+
+     Running unittests src/main.rs (target/debug/deps/sds_quantization-963991ceaf7a7aa6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/bitnet_kvcache_tests.rs (target/debug/deps/bitnet_kvcache_tests-4009c5427cf540c8)
+
+running 4 tests
+test test_forward_is_deterministic ... ignored, requires bitnet-b1.58-2B-4T on disk
+test test_generate_kvcache_matches_uncached ... ignored, requires bitnet-b1.58-2B-4T on disk
+test test_kvcache_first_token_is_paris ... ignored, requires bitnet-b1.58-2B-4T on disk
+test test_model_layers_populated_after_load ... ignored, requires bitnet-b1.58-2B-4T on disk
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gemma4_block_tests.rs (target/debug/deps/gemma4_block_tests-9eac433c96280515)
+
+running 12 tests
+test test_gemma4_block_accessor_layer_idx ... ok
+test test_gemma4_block_output_not_equal_to_input ... ok
+test test_gemma4_block_finite_outputs ... ok
+test test_gemma4_block_output_shape_sliding ... ok
+test test_gemma4_block_batch_consistency ... ok
+test test_gemma4_block_single_token ... ok
+test test_full_attention_block_with_partial_rope_no_panic ... ok
+test test_gemma4_block_accessor_hidden_size ... ok
+test test_gemma4_block_accessor_layer_type ... ok
+test test_gemma4_block_zero_input_norms_preserve_shape ... ok
+test test_gemma4_block_output_shape_full ... ok
+test test_gemma4_block_deterministic ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/gemma4_generation_tests.rs (target/debug/deps/gemma4_generation_tests-0a46081ccc6d2888)
+
+running 34 tests
+test test_downloaded_gemma4_checkpoint_forward_and_generate ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_matryoshka_mlp_widths ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_continuation_alt ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_continuation_token ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_top10_tokens ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_top10_tokens_alt ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_top1_logit ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_top1_token ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_top1_token_alt ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_downloaded_gemma4_checkpoint_reference_two_token_continuation ... ignored, requires local Gemma 4 checkpoint at experiments/gemma-4-E2B-it
+test test_generation_config_builder ... ok
+test test_generation_config_default ... ok
+test test_generation_config_greedy ... ok
+test test_tiny_model_accessors ... ok
+test test_tiny_model_forward_shape ... ok
+test test_sample_top_k_0_uses_all ... ok
+test test_tiny_model_forward_single_token ... ok
+test test_complete_model_from_parts_applies_config_logit_softcap ... ok
+test test_recommended_generation_config_falls_back_when_missing ... ok
+test test_complete_model_rejects_invalid_tokens ... ok
+test test_sample_temperature_valid_range ... ok
+test test_sample_greedy_deterministic ... ok
+test test_complete_model_forward_and_generate ... ok
+test test_sample_greedy_returns_argmax ... ok
+test test_tiny_model_generate_includes_input ... ok
+test test_tiny_model_generate_stops_at_eos ... ok
+test test_tiny_model_generate_length ... ok
+test test_tiny_model_generate_deterministic ... ok
+test test_sample_top_k_restricts_to_top ... ok
+test test_tiny_model_logit_softcap ... ok
+test test_tiny_model_logits_finite ... ok
+test test_tiny_model_no_blocks_identity_path ... ok
+test test_recommended_generation_config_uses_generation_json ... ok
+test test_recommended_generation_config_respects_do_sample_false ... ok
+
+test result: ok. 24 passed; 0 failed; 10 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/gqa_tests.rs (target/debug/deps/gqa_tests-9840e852372ebfab)
+
+running 22 tests
+test test_gqa_config_default_mha ... ok
+test test_gqa_config_mha_fallback ... ok
+test test_gqa_config_validation_32_heads ... ok
+test test_gqa_config_validation ... ok
+test test_gqa_memory_reduction_various_ratios ... ok
+test test_gqa_memory_reduction_ratio ... ok
+test test_gqa_memory_savings ... ok
+test test_gqa_single_kv_head ... ok
+test test_gqa_config_invalid_division - should panic ... ok
+test test_gqa_config_invalid_kv_exceeds - should panic ... ok
+test test_gqa_with_rope_config ... ok
+test test_gqa_weight_shapes ... ok
+test test_mha_weight_shapes ... ok
+test test_smollm3_weight_shapes ... ok
+test test_kv_broadcast_mha ... ok
+test test_kv_broadcast ... ok
+test test_gqa_forward_causal ... ok
+test test_kv_broadcast_batched ... ok
+test test_gqa_forward_shape_small ... ok
+test test_gqa_forward_with_rope ... ok
+test test_gqa_forward_produces_finite ... ok
+test test_gqa_forward_shape ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.86s
+
+     Running tests/integration_tests.rs (target/debug/deps/integration_tests-f4b2f554bde6a4ff)
+
+running 14 tests
+test test_quantization_deterministic ... ok
+test test_quantization_scale_formula ... ok
+test test_scaling_preserves_product_structure ... ok
+test test_scaling_quantization_error_bound ... ok
+test test_edge_case_alphas ... ok
+test test_mixed_mode_channel_variation ... ok
+test test_evaluation_multiple_bit_widths ... ok
+test test_reproducibility ... ok
+test test_sds_qnt_functional_correctness ... ok
+test test_per_axis_vs_global_quantization ... ok
+test test_full_pipeline_unified ... ok
+test test_higher_bits_lower_error ... ok
+test test_full_pipeline_split ... ok
+test test_large_matrices ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/moe_tests.rs (target/debug/deps/moe_tests-b8819bc8b1791e92)
+
+running 28 tests
+test test_gemma4_config_invalid_json ... ok
+test test_moe_ffn_accessor_top_k ... ok
+test test_gemma4_config_tied_embeddings ... ok
+test test_gemma4_config_parse_basic ... ok
+test test_moe_ffn_accessor_hidden_size ... ok
+test test_moe_ffn_accessor_n_experts ... ok
+test test_gemma4_config_layer_types ... ok
+test test_gemma4_config_full_attention_positions ... ok
+test test_gemma4_config_dimensions ... ok
+test test_expert_output_shape ... ok
+test test_expert_gating ... ok
+test test_router_top_k_distinct ... ok
+test test_expert_zero_input ... ok
+test test_router_scores_positive ... ok
+test test_router_top_k_1 ... ok
+test test_router_output_shape ... ok
+test test_router_uniform_weights ... ok
+test test_moe_ffn_single_token ... ok
+test test_weight_names_gemma4_embedding ... ok
+test test_weight_names_gemma4_final_norm ... ok
+test test_moe_ffn_zero_input_gives_zero ... ok
+test test_weight_names_gemma4_model_type ... ok
+test test_weight_names_gemma4_no_lm_head ... ok
+test test_weight_names_gemma4_q_proj_layer0 ... ok
+test test_moe_ffn_output_shape ... ok
+test test_moe_ffn_batch ... ok
+test test_weight_names_gemma4_q_proj_layer17 ... ok
+test test_weight_names_gemma4_router_names ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/property_tests.rs (target/debug/deps/property_tests-8ec82f1201813e47)
+
+running 17 tests
+test additional_property_tests::test_per_axis_scale_independence ... ok
+test additional_property_tests::test_sq_unified_mathematical_identity ... ok
+test additional_property_tests::test_quantization_zero_preservation ... ok
+test additional_property_tests::test_sq_split_mathematical_identity ... ok
+test prop_sq_split_monotonic ... ok
+test prop_symmetric_quantization ... ok
+test prop_sq_unified_ratio_invariant ... ok
+test prop_sq_split_alpha_zero ... ok
+test prop_sq_split_alpha_one ... ok
+test prop_quantization_error_bounded ... ok
+test prop_sq_unified_alpha_zero ... ok
+test prop_quantization_bounded ... ok
+test prop_sq_unified_alpha_one ... ok
+test prop_dequantization_inverts_quantization ... ok
+test prop_scale_formula ... ok
+test prop_scaling_preserves_product ... ok
+test prop_higher_bits_lower_error ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/rope_tests.rs (target/debug/deps/rope_tests-adaa3175d6dde4a9)
+
+running 20 tests
+test test_rope_default_config ... ok
+test test_rope_cache_dimensions ... ok
+test test_rope_different_relative_positions ... ok
+test test_rope_cache_values_bounded ... ok
+test test_rope_frequencies ... ok
+test test_rope_position_zero ... ok
+test test_rope_preserves_norm ... ok
+test test_rope_output_shape_minimal ... ok
+test test_rope_rotate_half_twice ... ok
+test test_rope_rotate_half ... ok
+test test_rope_rotate_half_larger ... ok
+test test_smollm3_rope_theta ... ok
+test test_rope_relative_positions ... ok
+test test_rope_zero_input ... ok
+test test_rope_yarn_frequency_interpolation ... ok
+test test_rope_preserves_norm_various_positions ... ok
+test test_rope_frequencies_smollm3_theta ... ok
+test test_rope_linear_scaling ... ok
+test test_rope_yarn_scaling ... ok
+test test_rope_output_shape ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/selective_rope_tests.rs (target/debug/deps/selective_rope_tests-a01657fcd63d6c16)
+
+running 17 tests
+test test_all_layers_pattern_count ... ok
+test test_all_rope_pattern ... ok
+test test_block_rope_configs_multiple ... ok
+test test_block_rope_config ... ok
+test test_custom_rope_pattern ... ok
+test test_default_rope_pattern_with_rope_config ... ok
+test test_default_no_rope ... ok
+test test_no_rope_layer_indices ... ok
+test test_no_rope_pattern ... ok
+test test_rope_pattern_beyond_layers ... ok
+test test_smollm3_config_preset ... ok
+test test_smollm3_norm_settings ... ok
+test test_smollm3_rope_last_layer ... ok
+test test_smollm3_rope_pattern ... ok
+test test_empty_rope_pattern_panics - should panic ... ok
+test test_smollm3_rope_pattern_all_layers ... ok
+test test_smollm3_tie_embeddings ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sliding_attention_tests.rs (target/debug/deps/sliding_attention_tests-5b072c03ad21b3ef)
+
+running 12 tests
+test test_qk_norm_zero_weight ... ok
+test test_qk_norm_output_shape ... ok
+test test_qk_norm_different_q_k_weights ... ok
+test test_qk_norm_identity_weight ... ok
+test test_sliding_window_builder ... ok
+test test_no_sliding_window_default ... ok
+test test_sliding_window_single_token ... ok
+test test_attention_with_qk_norm_shape ... ok
+test test_sliding_window_mask_shape ... ok
+test test_attention_qk_norm_changes_output ... ok
+test test_sliding_window_restricts_attention ... ok
+test test_sliding_window_full_window_matches_causal ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/smollm3_e2e.rs (target/debug/deps/smollm3_e2e-dcb4f60364c53dad)
+
+running 16 tests
+test test_gqa_rope_config_interaction ... ok
+test test_block_config_without_rope ... ok
+test test_block_config_with_rope ... ok
+test test_blocks_mixed_rope_pattern_gqa ... ok
+test test_smollm3_layer_weight_names ... ok
+test test_smollm3_weight_names ... ok
+test test_model_generates_all_block_configs ... ok
+test test_smollm3_all_layer_weights ... ok
+test test_smollm3_config_all_properties ... ok
+test test_full_smollm3_integration ... ok
+test test_model_block_configs_mixed_rope ... ok
+test test_smollm3_config ... ok
+test test_gqa_forward_shape ... ok
+test test_block_gated_gqa_with_rope ... ok
+test test_block_gated_gqa_without_rope ... ok
+test test_attention_score_stability ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+   Doc-tests sds_quantization
+
+running 20 tests
+test src/kernels/dispatch.rs - kernels::dispatch::Dispatch (line 27) ... ignored
+test src/kernels/mod.rs - kernels (line 22) ... ignored
+test src/rope.rs - rope (line 23) - compile ... ok
+test src/gemma4.rs - gemma4::Gemma4Loader (line 1305) - compile ... ok
+test src/attention.rs - attention::TernaryAttention (line 2034) - compile ... ok
+test src/weight_loader.rs - weight_loader (line 18) - compile ... ok
+test src/bitnet.rs - bitnet (line 17) - compile ... ok
+test src/inference.rs - inference (line 10) - compile ... ok
+test src/safetensors.rs - safetensors (line 28) - compile ... ok
+test src/transformer.rs - transformer::TernaryModel (line 1011) - compile ... ok
+test src/layers.rs - layers::TernaryLinear (line 517) - compile ... ok
+test src/transformer.rs - transformer::TernaryBlock (line 245) - compile ... ok
+test src/attention.rs - attention::QuantizedAttention (line 273) - compile ... ok
+test src/layers.rs - layers::QuantizedLinear (line 39) - compile ... ok
+test src/layers.rs - layers::TernaryFFN (line 1028) - compile ... ok
+test src/scaling.rs - scaling::sq_split (line 43) ... ok
+test src/scaling.rs - scaling::sq_unified (line 89) ... ok
+test src/data_generation.rs - data_generation::generate_channel_batch (line 33) ... ok
+test src/evaluation.rs - evaluation::evaluate_scaling_family (line 47) ... ok
+test src/quantization.rs - quantization::uniform_symmetric_quantize (line 46) ... ok
+
+test result: ok. 18 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.86s
+

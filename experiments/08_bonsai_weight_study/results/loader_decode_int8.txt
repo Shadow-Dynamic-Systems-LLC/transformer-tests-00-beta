@@ -1,0 +1,98 @@
+loaded 64 layers (2 bits, group 128) in 1.9s
+benchmark threads=18 int8=true warmup=4 repeat=3 profile=true
+embed        rel_fro_err=0.0000e0 max_abs=0.000e0 cos(last)=1.000000 ref_rms=9.141e-3 per_tok=[0.0e0 0.0e0 0.0e0 0.0e0 0.0e0]
+prefill 5 tokens through 64 layers: 0.37s
+layer_00     rel_fro_err=1.0553e-2 max_abs=7.569e-2 cos(last)=0.999972 ref_rms=2.118e-1 per_tok=[1.1e-2 1.0e-2 1.2e-2 9.0e-3 7.6e-3]
+layer_01     rel_fro_err=1.1022e-2 max_abs=6.422e-2 cos(last)=0.999965 ref_rms=2.269e-1 per_tok=[1.1e-2 1.1e-2 1.2e-2 1.1e-2 8.5e-3]
+layer_02     rel_fro_err=1.4734e-2 max_abs=7.677e-2 cos(last)=0.999927 ref_rms=1.971e-1 per_tok=[1.4e-2 1.4e-2 1.7e-2 1.7e-2 1.2e-2]
+layer_03     rel_fro_err=1.3159e-2 max_abs=1.148e-1 cos(last)=0.999947 ref_rms=2.665e-1 per_tok=[1.2e-2 1.2e-2 1.5e-2 1.6e-2 1.1e-2]
+layer_04     rel_fro_err=1.3917e-2 max_abs=1.014e-1 cos(last)=0.999935 ref_rms=2.746e-1 per_tok=[1.3e-2 1.3e-2 1.5e-2 1.7e-2 1.2e-2]
+layer_05     rel_fro_err=1.5314e-2 max_abs=8.379e-2 cos(last)=0.999919 ref_rms=2.895e-1 per_tok=[1.2e-2 1.5e-2 1.7e-2 2.1e-2 1.3e-2]
+layer_06     rel_fro_err=1.7669e-2 max_abs=6.893e-2 cos(last)=0.999872 ref_rms=2.873e-1 per_tok=[1.2e-2 1.9e-2 2.0e-2 2.5e-2 1.6e-2]
+layer_07     rel_fro_err=1.9444e-2 max_abs=5.795e-2 cos(last)=0.999839 ref_rms=3.088e-1 per_tok=[1.3e-2 2.1e-2 2.1e-2 2.6e-2 1.8e-2]
+layer_08     rel_fro_err=1.9319e-2 max_abs=4.057e-2 cos(last)=0.999849 ref_rms=3.572e-1 per_tok=[1.3e-2 2.1e-2 2.0e-2 2.5e-2 1.7e-2]
+layer_09     rel_fro_err=1.8837e-2 max_abs=4.443e-2 cos(last)=0.999849 ref_rms=4.095e-1 per_tok=[1.2e-2 2.2e-2 2.0e-2 2.5e-2 1.7e-2]
+layer_10     rel_fro_err=1.7596e-2 max_abs=4.574e-2 cos(last)=0.999839 ref_rms=4.830e-1 per_tok=[1.0e-2 2.2e-2 2.0e-2 2.5e-2 1.8e-2]
+layer_11     rel_fro_err=1.8079e-2 max_abs=8.455e-2 cos(last)=0.999848 ref_rms=4.965e-1 per_tok=[1.1e-2 2.3e-2 2.0e-2 2.4e-2 1.7e-2]
+layer_12     rel_fro_err=1.8295e-2 max_abs=5.606e-2 cos(last)=0.999842 ref_rms=5.149e-1 per_tok=[1.1e-2 2.3e-2 2.0e-2 2.4e-2 1.8e-2]
+layer_13     rel_fro_err=1.8627e-2 max_abs=6.910e-2 cos(last)=0.999823 ref_rms=5.308e-1 per_tok=[1.1e-2 2.3e-2 2.0e-2 2.4e-2 1.9e-2]
+layer_14     rel_fro_err=1.8040e-2 max_abs=6.380e-2 cos(last)=0.999803 ref_rms=5.733e-1 per_tok=[9.1e-3 2.3e-2 2.1e-2 2.5e-2 2.0e-2]
+layer_15     rel_fro_err=1.8581e-2 max_abs=6.225e-2 cos(last)=0.999792 ref_rms=5.695e-1 per_tok=[9.7e-3 2.4e-2 2.1e-2 2.5e-2 2.1e-2]
+layer_16     rel_fro_err=1.9136e-2 max_abs=4.687e-2 cos(last)=0.999782 ref_rms=5.610e-1 per_tok=[9.7e-3 2.5e-2 2.2e-2 2.6e-2 2.1e-2]
+layer_17     rel_fro_err=2.0123e-2 max_abs=5.315e-2 cos(last)=0.999738 ref_rms=5.595e-1 per_tok=[9.6e-3 2.6e-2 2.3e-2 2.8e-2 2.3e-2]
+layer_18     rel_fro_err=2.0680e-2 max_abs=5.992e-2 cos(last)=0.999688 ref_rms=5.830e-1 per_tok=[9.4e-3 2.7e-2 2.5e-2 2.9e-2 2.5e-2]
+layer_19     rel_fro_err=2.1429e-2 max_abs=6.477e-2 cos(last)=0.999648 ref_rms=6.086e-1 per_tok=[1.0e-2 2.9e-2 2.7e-2 3.0e-2 2.7e-2]
+layer_20     rel_fro_err=2.2118e-2 max_abs=7.808e-2 cos(last)=0.999614 ref_rms=6.030e-1 per_tok=[1.0e-2 2.9e-2 2.7e-2 3.1e-2 2.8e-2]
+layer_21     rel_fro_err=2.1012e-2 max_abs=8.782e-2 cos(last)=0.999592 ref_rms=6.722e-1 per_tok=[9.7e-3 3.0e-2 2.8e-2 3.1e-2 2.9e-2]
+layer_22     rel_fro_err=2.0792e-2 max_abs=8.390e-2 cos(last)=0.999604 ref_rms=6.931e-1 per_tok=[9.2e-3 2.8e-2 2.8e-2 3.1e-2 2.8e-2]
+layer_23     rel_fro_err=2.0992e-2 max_abs=7.994e-2 cos(last)=0.999591 ref_rms=6.914e-1 per_tok=[9.4e-3 2.8e-2 2.9e-2 3.2e-2 2.9e-2]
+layer_24     rel_fro_err=2.0851e-2 max_abs=9.754e-2 cos(last)=0.999634 ref_rms=6.997e-1 per_tok=[9.1e-3 2.8e-2 2.8e-2 3.2e-2 2.7e-2]
+layer_25     rel_fro_err=2.0629e-2 max_abs=9.563e-2 cos(last)=0.999649 ref_rms=7.219e-1 per_tok=[9.3e-3 2.7e-2 2.6e-2 3.1e-2 2.7e-2]
+layer_26     rel_fro_err=1.9136e-2 max_abs=8.183e-2 cos(last)=0.999678 ref_rms=7.876e-1 per_tok=[8.9e-3 2.6e-2 2.5e-2 3.0e-2 2.6e-2]
+layer_27     rel_fro_err=1.9364e-2 max_abs=8.142e-2 cos(last)=0.999657 ref_rms=7.777e-1 per_tok=[9.1e-3 2.6e-2 2.5e-2 3.0e-2 2.6e-2]
+layer_28     rel_fro_err=1.9334e-2 max_abs=9.521e-2 cos(last)=0.999657 ref_rms=7.737e-1 per_tok=[8.8e-3 2.5e-2 2.5e-2 3.0e-2 2.7e-2]
+layer_29     rel_fro_err=1.9188e-2 max_abs=9.925e-2 cos(last)=0.999643 ref_rms=7.706e-1 per_tok=[8.7e-3 2.5e-2 2.4e-2 3.0e-2 2.7e-2]
+layer_30     rel_fro_err=1.8050e-2 max_abs=8.153e-2 cos(last)=0.999655 ref_rms=8.195e-1 per_tok=[8.1e-3 2.4e-2 2.4e-2 2.8e-2 2.6e-2]
+layer_31     rel_fro_err=1.8278e-2 max_abs=8.172e-2 cos(last)=0.999638 ref_rms=8.046e-1 per_tok=[8.4e-3 2.4e-2 2.5e-2 2.9e-2 2.7e-2]
+layer_32     rel_fro_err=1.8364e-2 max_abs=9.875e-2 cos(last)=0.999627 ref_rms=7.889e-1 per_tok=[8.3e-3 2.4e-2 2.5e-2 2.9e-2 2.8e-2]
+layer_33     rel_fro_err=1.8365e-2 max_abs=8.510e-2 cos(last)=0.999632 ref_rms=7.808e-1 per_tok=[8.3e-3 2.4e-2 2.5e-2 2.9e-2 2.7e-2]
+layer_34     rel_fro_err=1.7745e-2 max_abs=8.511e-2 cos(last)=0.999646 ref_rms=8.195e-1 per_tok=[8.0e-3 2.4e-2 2.5e-2 2.8e-2 2.7e-2]
+layer_35     rel_fro_err=1.7961e-2 max_abs=8.419e-2 cos(last)=0.999646 ref_rms=8.125e-1 per_tok=[8.5e-3 2.4e-2 2.4e-2 2.8e-2 2.7e-2]
+layer_36     rel_fro_err=1.7983e-2 max_abs=9.107e-2 cos(last)=0.999645 ref_rms=8.014e-1 per_tok=[8.4e-3 2.3e-2 2.4e-2 2.8e-2 2.7e-2]
+layer_37     rel_fro_err=1.8230e-2 max_abs=9.939e-2 cos(last)=0.999649 ref_rms=8.009e-1 per_tok=[8.3e-3 2.3e-2 2.4e-2 2.8e-2 2.7e-2]
+layer_38     rel_fro_err=1.7997e-2 max_abs=1.001e-1 cos(last)=0.999681 ref_rms=7.961e-1 per_tok=[8.3e-3 2.3e-2 2.3e-2 2.8e-2 2.5e-2]
+layer_39     rel_fro_err=1.8042e-2 max_abs=9.919e-2 cos(last)=0.999691 ref_rms=7.768e-1 per_tok=[8.6e-3 2.3e-2 2.3e-2 2.8e-2 2.5e-2]
+layer_40     rel_fro_err=1.8103e-2 max_abs=9.782e-2 cos(last)=0.999712 ref_rms=7.629e-1 per_tok=[8.6e-3 2.3e-2 2.2e-2 2.8e-2 2.4e-2]
+layer_41     rel_fro_err=1.8075e-2 max_abs=9.268e-2 cos(last)=0.999716 ref_rms=7.579e-1 per_tok=[8.4e-3 2.3e-2 2.2e-2 2.8e-2 2.4e-2]
+layer_42     rel_fro_err=1.7998e-2 max_abs=1.050e-1 cos(last)=0.999709 ref_rms=7.826e-1 per_tok=[8.3e-3 2.3e-2 2.1e-2 2.7e-2 2.4e-2]
+layer_43     rel_fro_err=1.8365e-2 max_abs=1.261e-1 cos(last)=0.999708 ref_rms=7.668e-1 per_tok=[8.8e-3 2.3e-2 2.2e-2 2.7e-2 2.4e-2]
+layer_44     rel_fro_err=1.8482e-2 max_abs=1.538e-1 cos(last)=0.999709 ref_rms=7.535e-1 per_tok=[8.9e-3 2.3e-2 2.2e-2 2.7e-2 2.4e-2]
+layer_45     rel_fro_err=1.8690e-2 max_abs=1.479e-1 cos(last)=0.999701 ref_rms=7.454e-1 per_tok=[8.8e-3 2.3e-2 2.1e-2 2.6e-2 2.5e-2]
+layer_46     rel_fro_err=1.8692e-2 max_abs=1.510e-1 cos(last)=0.999714 ref_rms=7.565e-1 per_tok=[8.8e-3 2.3e-2 2.2e-2 2.5e-2 2.4e-2]
+layer_47     rel_fro_err=1.9550e-2 max_abs=1.768e-1 cos(last)=0.999717 ref_rms=7.370e-1 per_tok=[1.0e-2 2.3e-2 2.2e-2 2.6e-2 2.4e-2]
+layer_48     rel_fro_err=2.0661e-2 max_abs=1.686e-1 cos(last)=0.999726 ref_rms=7.189e-1 per_tok=[1.3e-2 2.3e-2 2.2e-2 2.7e-2 2.3e-2]
+layer_49     rel_fro_err=2.1137e-2 max_abs=1.569e-1 cos(last)=0.999723 ref_rms=7.148e-1 per_tok=[1.4e-2 2.3e-2 2.2e-2 2.7e-2 2.4e-2]
+layer_50     rel_fro_err=2.1065e-2 max_abs=1.403e-1 cos(last)=0.999730 ref_rms=7.857e-1 per_tok=[1.4e-2 2.3e-2 2.2e-2 2.5e-2 2.3e-2]
+layer_51     rel_fro_err=2.4270e-2 max_abs=1.535e-1 cos(last)=0.999701 ref_rms=7.785e-1 per_tok=[2.3e-2 2.4e-2 2.3e-2 2.6e-2 2.4e-2]
+layer_52     rel_fro_err=2.4166e-2 max_abs=1.614e-1 cos(last)=0.999703 ref_rms=8.282e-1 per_tok=[2.3e-2 2.4e-2 2.3e-2 2.6e-2 2.4e-2]
+layer_53     rel_fro_err=2.4229e-2 max_abs=2.307e-1 cos(last)=0.999713 ref_rms=8.866e-1 per_tok=[2.4e-2 2.4e-2 2.3e-2 2.6e-2 2.4e-2]
+layer_54     rel_fro_err=2.3613e-2 max_abs=2.458e-1 cos(last)=0.999734 ref_rms=9.798e-1 per_tok=[2.3e-2 2.3e-2 2.3e-2 2.6e-2 2.3e-2]
+layer_55     rel_fro_err=2.3894e-2 max_abs=2.569e-1 cos(last)=0.999727 ref_rms=1.035e0 per_tok=[2.3e-2 2.4e-2 2.3e-2 2.6e-2 2.3e-2]
+layer_56     rel_fro_err=2.3845e-2 max_abs=2.985e-1 cos(last)=0.999727 ref_rms=1.090e0 per_tok=[2.3e-2 2.3e-2 2.3e-2 2.6e-2 2.3e-2]
+layer_57     rel_fro_err=2.4081e-2 max_abs=3.299e-1 cos(last)=0.999725 ref_rms=1.130e0 per_tok=[2.4e-2 2.4e-2 2.3e-2 2.6e-2 2.4e-2]
+layer_58     rel_fro_err=2.4123e-2 max_abs=3.639e-1 cos(last)=0.999732 ref_rms=1.198e0 per_tok=[2.3e-2 2.4e-2 2.3e-2 2.7e-2 2.3e-2]
+layer_59     rel_fro_err=2.4800e-2 max_abs=3.662e-1 cos(last)=0.999730 ref_rms=1.301e0 per_tok=[2.5e-2 2.4e-2 2.4e-2 2.7e-2 2.3e-2]
+layer_60     rel_fro_err=2.4970e-2 max_abs=3.932e-1 cos(last)=0.999730 ref_rms=1.451e0 per_tok=[2.5e-2 2.5e-2 2.4e-2 2.7e-2 2.3e-2]
+layer_61     rel_fro_err=2.4848e-2 max_abs=4.279e-1 cos(last)=0.999745 ref_rms=1.670e0 per_tok=[2.6e-2 2.4e-2 2.5e-2 2.7e-2 2.3e-2]
+layer_62     rel_fro_err=2.4363e-2 max_abs=7.054e-1 cos(last)=0.999753 ref_rms=1.998e0 per_tok=[2.5e-2 2.4e-2 2.4e-2 2.7e-2 2.2e-2]
+layer_63     rel_fro_err=2.1605e-2 max_abs=8.400e-1 cos(last)=0.999816 ref_rms=3.084e0 per_tok=[2.6e-2 1.9e-2 2.1e-2 2.4e-2 2.0e-2]
+final_norm   rel_fro_err=2.2653e-2 max_abs=3.714e-1 cos(last)=0.999808 ref_rms=1.949e0 per_tok=[2.7e-2 2.0e-2 2.2e-2 2.5e-2 2.0e-2]
+logits       rel_fro_err=1.2755e-2 max_abs=2.286e-1 cos(last)=0.999936 ref_rms=2.697e0 per_tok=[1.7e-2 9.2e-3 1.1e-2 1.6e-2 1.3e-2]
+top5 ours=[283, 198, 11, 8, 271] oracle=[283,198,11,8,271]
+decode 32 steps trial=1 start_pos=9: 4.35s = 7.362 tok/s; tokens=[374, 361, 220, 16, 15, 26, 374, 2377, 313, 198, 262, 413, 318, 88, 606, 220, 15, 8, 313, 198, 285, 434, 220, 96490, 95835, 198, 285, 364, 318, 87, 283, 220, 15]
+profile activation_i8_subset calls=15904 ms/step=2.010 wall=1.48%
+profile attention_core_and_cache calls=512 ms/step=1.353 wall=1.00%
+profile gdn_conv calls=1536 ms/step=2.024 wall=1.49%
+profile gdn_recurrence_and_gate calls=1536 ms/step=8.537 wall=6.29%
+profile matmul_inclusive calls=15904 ms/step=121.736 wall=89.63%
+profile mlp_elementwise calls=4096 ms/step=1.317 wall=0.97%
+profile rms_norm calls=4128 ms/step=0.453 wall=0.33%
+profile other ms/step=0.407 wall=0.30%
+decode 32 steps trial=2 start_pos=9: 4.44s = 7.207 tok/s; tokens=[374, 361, 220, 16, 15, 26, 374, 2377, 313, 198, 262, 413, 318, 88, 606, 220, 15, 8, 313, 198, 285, 434, 220, 96490, 95835, 198, 285, 364, 318, 87, 283, 220, 15]
+profile activation_i8_subset calls=15904 ms/step=2.012 wall=1.45%
+profile attention_core_and_cache calls=512 ms/step=1.343 wall=0.97%
+profile gdn_conv calls=1536 ms/step=2.036 wall=1.47%
+profile gdn_recurrence_and_gate calls=1536 ms/step=8.513 wall=6.14%
+profile matmul_inclusive calls=15904 ms/step=124.691 wall=89.87%
+profile mlp_elementwise calls=4096 ms/step=1.317 wall=0.95%
+profile rms_norm calls=4128 ms/step=0.452 wall=0.33%
+profile other ms/step=0.400 wall=0.29%
+decode 32 steps trial=3 start_pos=9: 4.40s = 7.278 tok/s; tokens=[374, 361, 220, 16, 15, 26, 374, 2377, 313, 198, 262, 413, 318, 88, 606, 220, 15, 8, 313, 198, 285, 434, 220, 96490, 95835, 198, 285, 364, 318, 87, 283, 220, 15]
+profile activation_i8_subset calls=15904 ms/step=2.009 wall=1.46%
+profile attention_core_and_cache calls=512 ms/step=1.337 wall=0.97%
+profile gdn_conv calls=1536 ms/step=2.040 wall=1.48%
+profile gdn_recurrence_and_gate calls=1536 ms/step=8.544 wall=6.22%
+profile matmul_inclusive calls=15904 ms/step=123.118 wall=89.61%
+profile mlp_elementwise calls=4096 ms/step=1.478 wall=1.08%
+profile rms_norm calls=4128 ms/step=0.454 wall=0.33%
+profile other ms/step=0.428 wall=0.31%

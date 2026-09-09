@@ -1,0 +1,12 @@
+2026-09-09, Apple M5 Pro, 64 GiB, 18 logical CPUs.
+Unmodified baseline: commit 8f2bc97, bonsai-weight-study.
+Command: cargo run --release --example bonsai_probe -- experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit experiments/bonsai/oracle_f32 --decode 16 --int8
+Selected stdout from the baseline run (full stdout was captured in the task transcript):
+loaded 64 layers (2 bits, group 128) in 193.4s
+embed        rel_fro_err=0.0000e0 max_abs=0.000e0 cos(last)=1.000000
+prefill 5 tokens through 64 layers: 0.38s
+logits       rel_fro_err=1.2755e-2 max_abs=2.286e-1 cos(last)=0.999936
+top5 ours=[283, 198, 11, 8, 271] oracle=[283,198,11,8,271]
+decode 16 tokens: 2.07s = 7.731 tok/s; tokens=[283, 220, 15, 26, 374, 361, 220, 16, 15, 26, 374, 2377, 313, 198, 262, 413, 318]
+The decode number includes 16 forward calls and argmax; tokens contains the initial prefill prediction plus 16 subsequent predictions.
+CPU compilation/tests occurred during part of baseline loading; no competing task benchmark ran during baseline decode. No filesystem cache flush or CPU affinity control.

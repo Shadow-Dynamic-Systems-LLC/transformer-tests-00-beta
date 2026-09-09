@@ -15,11 +15,12 @@
 //!   `S[h] ∈ R^{dk×dv}` per value head, then gated RMSNorm and `out_proj`.
 //!
 //! Weights stay packed: one sign bit-plane (+ one non-zero plane for ternary)
-//! plus a per-group f32 scale. Matmuls are scalar bit loops parallelised over
-//! output rows with `std::thread::scope`; no SIMD yet.
+//! plus a per-group f32 scale. Matmuls use NEON on arm64 and Rayon over rows.
 
 use std::fs;
 use std::path::Path;
+
+pub mod repeat_probe;
 
 use ndarray::{Array2, Axis};
 use rayon::prelude::*;
@@ -37,9 +38,69 @@ pub fn int8_activations() -> bool {
     INT8_ACTIVATIONS.load(Ordering::Relaxed)
 }
 
-use crate::mlx_quant::{load_quantized, MlxQuantConfig, MlxQuantTensor};
+/// Calling-thread wall times; matmul includes the separately reported activation preparation.
+#[derive(Debug, Clone)]
+pub struct ProfileEntry {
+    pub name: &'static str,
+    pub calls: u64,
+    pub seconds: f64,
+}
+
+thread_local! {
+    static PROFILE: std::cell::RefCell<Option<std::collections::BTreeMap<&'static str, (u64, f64)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reset and enable aggregate timers on this thread; Rayon workers are timed by their caller.
+pub fn start_profile() {
+    PROFILE.with(|p| *p.borrow_mut() = Some(Default::default()));
+}
+
+/// Disable timers and return totals since `start_profile`.
+pub fn finish_profile() -> Vec<ProfileEntry> {
+    PROFILE.with(|p| {
+        p.borrow_mut()
+            .take()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, (calls, seconds))| ProfileEntry {
+                name,
+                calls,
+                seconds,
+            })
+            .collect()
+    })
+}
+
+struct ProfileTimer(Option<(&'static str, std::time::Instant)>);
+
+impl ProfileTimer {
+    fn new(name: &'static str) -> Self {
+        Self(
+            PROFILE
+                .with(|p| p.borrow().is_some())
+                .then(|| (name, std::time::Instant::now())),
+        )
+    }
+}
+
+impl Drop for ProfileTimer {
+    fn drop(&mut self) {
+        if let Some((name, start)) = self.0 {
+            let elapsed = start.elapsed().as_secs_f64();
+            PROFILE.with(|p| {
+                if let Some(p) = p.borrow_mut().as_mut() {
+                    let entry = p.entry(name).or_default();
+                    entry.0 += 1;
+                    entry.1 += elapsed;
+                }
+            });
+        }
+    }
+}
+
+use crate::mlx_quant::{MlxQuantConfig, MlxQuantTensor};
 use crate::safetensors::{
-    bytes_to_f32_vec_pub, read_header_pub, read_tensor_bytes_pub, SafetensorsLoader,
+    bytes_to_f32_vec_pub, read_header_pub, read_tensor_bytes_pub, Dtype, TensorInfo,
 };
 use crate::weight_loader::LoadError;
 
@@ -162,6 +223,116 @@ pub struct QuantLinear {
 }
 
 impl QuantLinear {
+    /// Consume MLX bytes directly, preserving legacy rounding for exceptional affine groups.
+    fn from_packed(
+        packed: &[u8],
+        rows: usize,
+        cols: usize,
+        cfg: MlxQuantConfig,
+        mut scales: Vec<f32>,
+        biases: &[f32],
+    ) -> Result<Self, LoadError> {
+        let invalid =
+            |why: &str| LoadError::UnsupportedFormat(format!("Bonsai packed tensor: {why}"));
+        let group = cfg.group_size;
+        if !matches!(cfg.bits, 1 | 2)
+            || group == 0
+            || group % 64 != 0
+            || cols == 0
+            || cols % group != 0
+            || rows == 0
+        {
+            return Err(invalid(
+                "requires bits 1/2 and columns divisible by a positive 64-aligned group",
+            ));
+        }
+        let count = rows
+            .checked_mul(cols)
+            .ok_or_else(|| invalid("shape overflow"))?;
+        if packed.len() != count / 8 * cfg.bits as usize
+            || scales.len() != count / group
+            || biases.len() != scales.len()
+        {
+            return Err(invalid("packed bytes or affine parameter length mismatch"));
+        }
+        let ternary = cfg.bits == 2;
+        let mut exceptional = Vec::new();
+        for (index, (scale, &bias)) in scales.iter_mut().zip(biases).enumerate() {
+            let expected = if ternary { -*scale } else { -*scale * 0.5 };
+            if !scale.is_finite() || !bias.is_finite() || *scale < 0.0 || bias > 0.0 {
+                return Err(invalid(
+                    "expected finite nonnegative scale and nonpositive bias",
+                ));
+            }
+            if bias != expected {
+                exceptional.push((index, *scale, bias));
+            }
+            *scale = bias.abs();
+        }
+        let mut sign = vec![0u64; count / 64];
+        let mut nonzero = if ternary {
+            let mut nz = vec![0u64; sign.len()];
+            sign.par_iter_mut()
+                .zip(nz.par_iter_mut())
+                .zip(packed.par_chunks_exact(16))
+                .try_for_each(|((sign, nz), bytes)| -> Result<(), LoadError> {
+                    let mut positive = 0u64;
+                    let mut zero = 0u64;
+                    for (i, bytes) in bytes.chunks_exact(8).enumerate() {
+                        let word = u64::from_le_bytes(bytes.try_into().unwrap());
+                        let low = compact_even_bits(word);
+                        let high = compact_even_bits(word >> 1);
+                        if low & high != 0 {
+                            return Err(invalid("reserved ternary code 3"));
+                        }
+                        positive |= (high as u64) << (32 * i);
+                        zero |= (low as u64) << (32 * i);
+                    }
+                    *sign = positive;
+                    *nz = !zero;
+                    Ok(())
+                })?;
+            Some(nz)
+        } else {
+            sign.par_iter_mut()
+                .zip(packed.par_chunks_exact(8))
+                .for_each(|(sign, bytes)| {
+                    *sign = u64::from_le_bytes(bytes.try_into().unwrap());
+                });
+            None
+        };
+        if !exceptional.is_empty() {
+            // A float16-underflow embedding row in the shipped ternary pack is not
+            // symmetric. Match from_mlx's tensor-wide max code and group rounding.
+            let max_code = if sign.iter().any(|&s| s != 0) {
+                cfg.bits as f32
+            } else if nonzero
+                .as_ref()
+                .is_some_and(|nz| nz.iter().any(|&n| n != u64::MAX))
+            {
+                1.0
+            } else {
+                0.0
+            };
+            let per_byte = 8 / cfg.bits as usize;
+            let mask = (1u8 << cfg.bits) - 1;
+            for (index, scale, bias) in exceptional {
+                let s_g = bias.abs().max((scale * max_code + bias).abs());
+                scales[index] = s_g;
+                for c in index * group..(index + 1) * group {
+                    let code = (packed[c / per_byte] >> (c % per_byte * cfg.bits as usize)) & mask;
+                    let val = ((scale * code as f32 + bias) / s_g.max(1e-30)).round() as i32;
+                    let bit = 1u64 << (c % 64);
+                    sign[c / 64] = (sign[c / 64] & !bit) | if val > 0 { bit } else { 0 };
+                    if let Some(nz) = &mut nonzero {
+                        nz[c / 64] = (nz[c / 64] & !bit) | if val != 0 { bit } else { 0 };
+                    }
+                }
+            }
+        }
+        Ok(Self::from_planes(rows, cols, group, sign, nonzero, scales))
+    }
+
     pub fn from_mlx(t: &MlxQuantTensor) -> Self {
         let (rows, cols) = t.codes.dim();
         let group = t.group_size;
@@ -251,6 +422,7 @@ impl QuantLinear {
 
     /// `y[t, r] = Σ_c W[r, c] x[t, c]` for `x: [seq, cols]`.
     pub fn matmul(&self, x: &Array2<f32>) -> Array2<f32> {
+        let _timer = ProfileTimer::new("matmul_inclusive");
         assert_eq!(x.ncols(), self.cols, "matmul: input width mismatch");
         let seq = x.nrows();
         let x = x.as_standard_layout();
@@ -291,6 +463,7 @@ impl QuantLinear {
     /// the order `neon::row_dot_i8` expands weight bits in. Public for drift tests.
     #[cfg(target_arch = "aarch64")]
     pub fn matmul_i8(&self, xs: &[f32], seq: usize) -> Array2<f32> {
+        let prep_timer = ProfileTimer::new("activation_i8_subset");
         let (cols, group, groups) = (self.cols, self.group, self.groups());
         // Lane j of 16-lane chunk k holds byte (j & 7), bit 2k + (j >> 3) of the word.
         let perm: [usize; 64] =
@@ -311,6 +484,7 @@ impl QuantLinear {
                 }
             }
         }
+        drop(prep_timer);
         let wpr = self.words_per_row;
         self.rows_par(seq, |r, s| {
             let sign = &self.sign[r * wpr..(r + 1) * wpr];
@@ -625,17 +799,96 @@ pub struct BonsaiState {
 // Loading
 // ---------------------------------------------------------------------------
 
-fn load_1d(path: &Path, name: &str) -> Result<Vec<f32>, LoadError> {
-    SafetensorsLoader::load_tensor_1d(path, name)?
-        .map(|a| a.to_vec())
-        .ok_or_else(|| LoadError::MissingWeight(name.to_string()))
+fn compact_even_bits(mut x: u64) -> u32 {
+    x &= 0x5555_5555_5555_5555;
+    x = (x | x >> 1) & 0x3333_3333_3333_3333;
+    x = (x | x >> 2) & 0x0f0f_0f0f_0f0f_0f0f;
+    x = (x | x >> 4) & 0x00ff_00ff_00ff_00ff;
+    x = (x | x >> 8) & 0x0000_ffff_0000_ffff;
+    (x | x >> 16) as u32
 }
 
-fn load_conv1d(path: &Path, name: &str) -> Result<Array2<f32>, LoadError> {
-    let (header, data_start) = read_header_pub(path)?;
-    let info = header
-        .get(name)
-        .ok_or_else(|| LoadError::MissingWeight(name.to_string()))?;
+struct BonsaiLoader {
+    file: std::cell::RefCell<fs::File>,
+    header: std::collections::HashMap<String, TensorInfo>,
+    data_start: u64,
+}
+
+impl BonsaiLoader {
+    fn open(path: &Path) -> Result<Self, LoadError> {
+        let (header, data_start) = read_header_pub(path)?;
+        Ok(Self {
+            file: std::cell::RefCell::new(fs::File::open(path)?),
+            header,
+            data_start,
+        })
+    }
+
+    fn info(&self, name: &str) -> Result<&TensorInfo, LoadError> {
+        self.header
+            .get(name)
+            .ok_or_else(|| LoadError::MissingWeight(name.into()))
+    }
+
+    fn bytes(&self, info: &TensorInfo) -> Result<Vec<u8>, LoadError> {
+        read_tensor_bytes_pub(&mut self.file.borrow_mut(), info, self.data_start)
+    }
+
+    fn floats(&self, info: &TensorInfo) -> Result<Vec<f32>, LoadError> {
+        bytes_to_f32_vec_pub(&self.bytes(info)?, info.dtype, info.n_elements())
+    }
+
+    fn quantized(&self, base: &str, cfg: MlxQuantConfig) -> Result<QuantLinear, LoadError> {
+        let w = self.info(&format!("{base}.weight"))?;
+        let s = self.info(&format!("{base}.scales"))?;
+        let b = self.info(&format!("{base}.biases"))?;
+        if w.dtype != Dtype::U32
+            || w.shape.len() != 2
+            || !matches!(cfg.bits, 1 | 2)
+            || cfg.group_size == 0
+        {
+            return Err(LoadError::UnsupportedFormat(format!(
+                "{base}: expected 2-D U32, bits 1/2, positive group"
+            )));
+        }
+        let rows = w.shape[0];
+        let cols = w.shape[1]
+            .checked_mul(32 / cfg.bits as usize)
+            .ok_or_else(|| LoadError::UnsupportedFormat(format!("{base}: shape overflow")))?;
+        let expected = vec![rows, cols / cfg.group_size];
+        for (suffix, info) in [("scales", s), ("biases", b)] {
+            if info.shape != expected {
+                return Err(LoadError::ShapeMismatch {
+                    name: format!("{base}.{suffix}"),
+                    expected: expected.clone(),
+                    found: info.shape.clone(),
+                });
+            }
+        }
+        QuantLinear::from_packed(
+            &self.bytes(w)?,
+            rows,
+            cols,
+            cfg,
+            self.floats(s)?,
+            &self.floats(b)?,
+        )
+        .map_err(|e| LoadError::UnsupportedFormat(format!("{base}: {e}")))
+    }
+}
+
+fn load_1d(loader: &BonsaiLoader, name: &str) -> Result<Vec<f32>, LoadError> {
+    let info = loader.info(name)?;
+    if info.shape.len() != 1 {
+        return Err(LoadError::UnsupportedFormat(format!(
+            "{name}: expected 1-D tensor"
+        )));
+    }
+    loader.floats(info)
+}
+
+fn load_conv1d(loader: &BonsaiLoader, name: &str) -> Result<Array2<f32>, LoadError> {
+    let info = loader.info(name)?;
     // MLX layout [C, K, 1]
     if info.shape.len() != 3 || info.shape[2] != 1 {
         return Err(LoadError::ShapeMismatch {
@@ -644,9 +897,7 @@ fn load_conv1d(path: &Path, name: &str) -> Result<Array2<f32>, LoadError> {
             found: info.shape.clone(),
         });
     }
-    let mut file = fs::File::open(path)?;
-    let bytes = read_tensor_bytes_pub(&mut file, info, data_start)?;
-    let v = bytes_to_f32_vec_pub(&bytes, info.dtype, info.n_elements())?;
+    let v = loader.floats(info)?;
     Array2::from_shape_vec((info.shape[0], info.shape[1]), v)
         .map_err(|e| LoadError::UnsupportedFormat(e.to_string()))
 }
@@ -657,11 +908,9 @@ impl BonsaiModel {
     pub fn load(dir: &Path, max_layers: Option<usize>) -> Result<Self, LoadError> {
         let config = BonsaiConfig::from_json(&fs::read_to_string(dir.join("config.json"))?)
             .map_err(LoadError::UnsupportedFormat)?;
-        let file = dir.join("model.safetensors");
+        let file = BonsaiLoader::open(&dir.join("model.safetensors"))?;
         let q = config.quant;
-        let ql = |name: &str| -> Result<QuantLinear, LoadError> {
-            Ok(QuantLinear::from_mlx(&load_quantized(&file, name, q)?))
-        };
+        let ql = |name: &str| -> Result<QuantLinear, LoadError> { file.quantized(name, q) };
         let n_layers = max_layers.map_or(config.num_hidden_layers, |m| {
             m.min(config.num_hidden_layers)
         });
@@ -759,7 +1008,7 @@ impl BonsaiModel {
             }
             let mixed = match &layer.mixer {
                 Mixer::Gdn(g) => self.gdn_forward(g, &normed, &mut state.gdn[i], tr.as_deref_mut()),
-                Mixer::Attn(a) => self.attn_forward(a, &normed, &mut state.kv[i], state.pos),
+                Mixer::Attn(a) => self.attn_forward(a, &normed, &mut state.kv[i], state.pos, i),
             };
             h += &mixed;
             if let Some(tr) = tr.as_deref_mut() {
@@ -772,9 +1021,13 @@ impl BonsaiModel {
                 self.config.rms_norm_eps,
             );
             let mut gate = layer.gate_proj.matmul(&normed);
+            let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             gate.mapv_inplace(silu);
+            drop(elementwise_timer);
             let up = layer.up_proj.matmul(&normed);
+            let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             let inner = gate * up;
+            drop(elementwise_timer);
             let mlp_out = layer.down_proj.matmul(&inner);
             h += &mlp_out;
             if let Some(tr) = tr {
@@ -837,6 +1090,7 @@ impl BonsaiModel {
             tr.push(("a".into(), a.clone()));
         }
 
+        let conv_timer = ProfileTimer::new("gdn_conv");
         let (mut conv_state, mut ssm) = state.take().unwrap_or_else(|| {
             (
                 Array2::zeros((k_size - 1, conv_dim)),
@@ -866,6 +1120,8 @@ impl BonsaiModel {
         if let Some(tr) = trace.as_deref_mut() {
             tr.push(("conv_out".into(), conv_out.clone()));
         }
+        drop(conv_timer);
+        let recurrence_timer = ProfileTimer::new("gdn_recurrence_and_gate");
         let mut qn_trace = Array2::zeros((seq, key_dim));
         let mut kn_trace = Array2::zeros((seq, key_dim));
         let mut core_raw = Array2::zeros((seq, value_dim));
@@ -952,6 +1208,7 @@ impl BonsaiModel {
             tr.push(("core".into(), core_raw));
             tr.push(("gated".into(), core.clone()));
         }
+        drop(recurrence_timer);
         g.out_proj.matmul(&core)
     }
 
@@ -961,6 +1218,7 @@ impl BonsaiModel {
         x: &Array2<f32>,
         cache: &mut Option<(Array2<f32>, Array2<f32>)>,
         pos_offset: usize,
+        layer_index: usize,
     ) -> Array2<f32> {
         let cfg = &self.config;
         let seq = x.nrows();
@@ -979,6 +1237,7 @@ impl BonsaiModel {
         let k_raw = a.k_proj.matmul(x); // [seq, nkv * hd]
         let v_new = a.v_proj.matmul(x);
 
+        let attention_timer = ProfileTimer::new("attention_core_and_cache");
         let mut q = Array2::zeros((seq, nh * hd));
         let mut gate = Array2::zeros((seq, nh * hd));
         for t in 0..seq {
@@ -1031,6 +1290,8 @@ impl BonsaiModel {
                     *score = s;
                     max = max.max(s);
                 }
+                // Only causally valid raw scores: masked/future slots would create false repeats.
+                repeat_probe::observe(layer_index, h, qpos, &scores[..=last]);
                 let mut denom = 0f32;
                 for score in scores.iter_mut().take(last + 1) {
                     *score = (*score - max).exp();
@@ -1053,6 +1314,7 @@ impl BonsaiModel {
             }
         }
         *cache = Some((k, v));
+        drop(attention_timer);
         a.o_proj.matmul(&out)
     }
 }
@@ -1062,6 +1324,7 @@ impl BonsaiModel {
 // ---------------------------------------------------------------------------
 
 fn rms_norm(x: &Array2<f32>, w: &[f32], eps: f32) -> Array2<f32> {
+    let _timer = ProfileTimer::new("rms_norm");
     let mut out = x.clone();
     for mut row in out.rows_mut() {
         rms_norm_inplace(row.as_slice_mut().unwrap(), w, eps);
@@ -1110,6 +1373,157 @@ fn softplus(x: f32) -> f32 {
 mod tests {
     use super::*;
     use ndarray::Array2;
+
+    #[test]
+    fn packed_loader_matches_affine_reference() {
+        use crate::mlx_quant::pack_codes;
+        for bits in [1, 2] {
+            for pattern in 0..4 {
+                let (rows, cols, group) = (3, 256, 128);
+                let codes = Array2::from_shape_fn((rows, cols), |(r, c)| match pattern {
+                    0 => ((r * 31 + c * 17 + c / 7) % (bits as usize + 1)) as u8,
+                    1 => 0,
+                    2 => 1,
+                    _ => bits as u8,
+                });
+                let scales =
+                    Array2::from_shape_fn((rows, cols / group), |(r, g)| (r + g) as f32 * 0.25);
+                let biases = scales.mapv(|s| if bits == 1 { -s * 0.5 } else { -s });
+                let t = MlxQuantTensor {
+                    codes,
+                    scales,
+                    biases,
+                    bits,
+                    group_size: group,
+                };
+                let bytes: Vec<u8> = pack_codes(&t.codes, bits)
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .collect();
+                let q = QuantLinear::from_packed(
+                    &bytes,
+                    rows,
+                    cols,
+                    MlxQuantConfig {
+                        bits,
+                        group_size: group,
+                    },
+                    t.scales.iter().copied().collect(),
+                    t.biases.as_slice().unwrap(),
+                )
+                .unwrap();
+                let dense = t.dequantize();
+                for r in 0..rows {
+                    assert_eq!(q.row(r), dense.row(r).to_vec());
+                }
+                if pattern == 0 {
+                    let old = QuantLinear::from_mlx(&t);
+                    let x = Array2::from_shape_fn((1, cols), |(_, c)| (c % 13) as f32 - 6.0);
+                    assert_eq!(q.matmul(&x), old.matmul(&x));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_loader_rejects_invalid_encodings() {
+        let cfg = MlxQuantConfig {
+            bits: 2,
+            group_size: 64,
+        };
+        let bytes = vec![0u8; 16];
+        let load = |bytes: &[u8], cols, cfg, scales, biases: &[f32]| {
+            QuantLinear::from_packed(bytes, 1, cols, cfg, scales, biases).is_err()
+        };
+        assert!(load(&[255; 16], 64, cfg, vec![1.0], &[-1.0]));
+        assert!(load(&bytes[..15], 64, cfg, vec![1.0], &[-1.0]));
+        assert!(load(&bytes, 64, cfg, vec![1.0], &[1.0]));
+        assert!(load(&bytes, 64, cfg, vec![-1.0], &[1.0]));
+        assert!(load(&bytes, 64, cfg, vec![f32::NAN], &[-1.0]));
+        assert!(load(&bytes, 64, cfg, vec![1.0], &[]));
+        assert!(load(&bytes, 32, cfg, vec![1.0], &[-1.0]));
+        for cfg in [
+            MlxQuantConfig {
+                bits: 0,
+                group_size: 64,
+            },
+            MlxQuantConfig {
+                bits: 2,
+                group_size: 0,
+            },
+        ] {
+            assert!(load(&bytes, 64, cfg, vec![1.0], &[-1.0]));
+        }
+    }
+
+    #[test]
+    fn cached_loader_reads_safetensors_and_checks_shapes() {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let header = serde_json::json!({
+            "q.weight": { "dtype": "U32", "shape": [1, 4], "data_offsets": [0, 16] },
+            "q.scales": { "dtype": "F32", "shape": [1, 1], "data_offsets": [16, 20] },
+            "q.biases": { "dtype": "F32", "shape": [1, 1], "data_offsets": [20, 24] }
+        })
+        .to_string();
+        file.write_all(&(header.len() as u64).to_le_bytes())
+            .unwrap();
+        file.write_all(header.as_bytes()).unwrap();
+        file.write_all(&[0x24; 16]).unwrap();
+        file.write_all(&1.0f32.to_le_bytes()).unwrap();
+        file.write_all(&(-1.0f32).to_le_bytes()).unwrap();
+        let mut loader = BonsaiLoader::open(file.path()).unwrap();
+        let cfg = MlxQuantConfig {
+            bits: 2,
+            group_size: 64,
+        };
+        let old = crate::mlx_quant::load_quantized(file.path(), "q", cfg).unwrap();
+        assert_eq!(
+            loader.quantized("q", cfg).unwrap().row(0),
+            old.dequantize().row(0).to_vec()
+        );
+        assert_eq!(
+            loader.quantized("q", cfg).unwrap().row(0),
+            old.dequantize().row(0).to_vec()
+        );
+        assert!(loader.quantized("missing", cfg).is_err());
+        loader.header.get_mut("q.biases").unwrap().shape = vec![1, 2];
+        assert!(matches!(
+            loader.quantized("q", cfg),
+            Err(LoadError::ShapeMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn packed_loader_preserves_underflow_group_rounding() {
+        let codes = Array2::from_shape_fn((1, 128), |(_, c)| (c % 3) as u8);
+        let t = MlxQuantTensor {
+            codes,
+            scales: ndarray::array![[1.1920929e-7, 0.25]],
+            biases: ndarray::array![[-5.9604645e-8, -0.25]],
+            bits: 2,
+            group_size: 64,
+        };
+        let bytes: Vec<u8> = crate::mlx_quant::pack_codes(&t.codes, 2)
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let q = QuantLinear::from_packed(
+            &bytes,
+            1,
+            128,
+            MlxQuantConfig {
+                bits: 2,
+                group_size: 64,
+            },
+            t.scales.iter().copied().collect(),
+            t.biases.as_slice().unwrap(),
+        )
+        .unwrap();
+        let old = QuantLinear::from_mlx(&t);
+        assert_eq!(q.row(0), old.row(0));
+        assert_eq!(q.scales, old.scales);
+    }
 
     fn quant_from_values(vals: &Array2<i8>, group: usize, ternary: bool) -> QuantLinear {
         let (rows, cols) = vals.dim();
