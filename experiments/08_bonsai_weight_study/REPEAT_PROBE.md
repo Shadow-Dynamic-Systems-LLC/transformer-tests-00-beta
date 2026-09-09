@@ -25,7 +25,7 @@ The library API is `bonsai::repeat_probe::{start, finish}` for a calling-thread
 collection interval. The example enables it only after warmup, resetting it per
 trial. Synthetic tests verify the four/five threshold, scattered repetition,
 bit identity, unchanged inputs, disabled collection, reset and event limits.
-Full suite: **337 passed, 15 ignored, zero failures**; see
+Full suite: **501 passed, 17 ignored, zero failures**; see
 [test output](results/repeat_probe_tests.txt).
 
 First real-pack run (2026-09-09): **12,288 rows, 313,344 values, zero qualifying

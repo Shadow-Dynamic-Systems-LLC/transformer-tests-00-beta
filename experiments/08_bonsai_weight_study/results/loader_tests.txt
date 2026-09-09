@@ -614,4 +614,3 @@ test src/data_generation.rs - data_generation::generate_channel_batch (line 33) 
 test src/evaluation.rs - evaluation::evaluate_scaling_family (line 47) ... ok
 
 test result: ok. 18 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.91s
-

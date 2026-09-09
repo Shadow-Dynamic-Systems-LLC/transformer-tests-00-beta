@@ -144,7 +144,7 @@ Raw output under `results/`:
 - [Int8 / 18 workers](results/gemv_full_int8_18.txt), [int8 / 1 worker](results/gemv_full_int8_1.txt).
 - [f32 / 18 workers](results/gemv_full_f32_18.txt), [f32 / 1 worker](results/gemv_full_f32_1.txt).
 
-Validation: `cargo test` completed with **335 passed, 15 ignored, zero failures**,
+Validation: `cargo test` completed with **499 passed, 17 ignored, zero failures**,
 including all eight Bonsai tests. Four loader tests were added. File-scoped
 `rustfmt --check` and `git diff --check` pass. The two unused-variable warnings in
 `src/bitnet.rs` predate this change. [Full test output](results/loader_tests.txt).

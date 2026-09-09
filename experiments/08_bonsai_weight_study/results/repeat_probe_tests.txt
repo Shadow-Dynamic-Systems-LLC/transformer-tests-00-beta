@@ -616,4 +616,3 @@ test src/evaluation.rs - evaluation::evaluate_scaling_family (line 47) ... ok
 test src/quantization.rs - quantization::uniform_symmetric_quantize (line 46) ... ok
 
 test result: ok. 18 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.86s
-
