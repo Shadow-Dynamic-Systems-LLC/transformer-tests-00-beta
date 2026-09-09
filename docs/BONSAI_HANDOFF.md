@@ -13,7 +13,8 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Parity vs mlx-lm float32 on the ternary pack: embedding bit-exact, all 64 layers and logits
   ≈1e-5 relative, identical top-5 (`experiments/08_bonsai_weight_study/REPORT.md`,
   "Rust engine parity").
-- Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.7–2.1 s**, binary **1.3–1.7 s**
+- Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.6 s** (2.1 s before the code
+  pass-through), binary **1.3–1.7 s**
   with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
 - `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
   tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
@@ -75,8 +76,9 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
 
 - **Weight layout (2026-09-09, later)**: `QuantLinear` holds packed codes in the MLX word
   order (ternary 2 bits/weight, code 0/1/2 = −1/0/+1; binary 1 bit), not bit-planes.
-  `from_planes` still accepts planes (the loader's output) and re-packs them; a `from_codes`
-  taking the raw MLX words would remove that round trip. int8 expands a 16-byte block with
+  The loader hands the MLX words straight to `from_codes` (only exceptional affine groups are
+  rewritten in place); `from_planes` remains for `from_mlx`/tests. Load: ternary 1.6 s,
+  binary 1.2 s. int8 expands a 16-byte block with
   nibble `tbl` lookups (ternary 6 ops / 64 weights, binary 10 / 128); the f32 kernel
   recovers sign/nz words by scalar bit compaction on the integer ports (free next to NEON).
   Single-thread int8 ternary 17408×5120: 1.58 → 1.10 ms; decode 6.4–6.8 → 7.2 tok/s.
@@ -115,9 +117,6 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
-0. **Loader `from_codes`**: pass the ternary MLX words straight through (they *are* the code
-   layout; only the exceptional affine groups need rewriting) and skip plane compaction +
-   re-spreading. Load 2.3 s → likely ~1.5 s; trivial, independent.
 1. **Prefill beyond the matmul**: with matmuls ~3× cheaper per prompt token, GDN conv/recurrence
    (sequential per token), attention and the serial int8 activation prep are the next prefill
    costs; profile `--profile` at seq 40+. N=8 blocks would need a register budget check (N=4

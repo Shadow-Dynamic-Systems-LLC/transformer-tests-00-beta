@@ -254,9 +254,12 @@ fn ternary_planes(h0: u64, h1: u64) -> (u64, u64) {
 }
 
 impl QuantLinear {
-    /// Consume MLX bytes directly, preserving legacy rounding for exceptional affine groups.
+    /// Consume MLX bytes directly: the packed words already are the code layout, so they
+    /// become the weight buffer as-is. Exceptional affine groups (one f16-underflow
+    /// embedding row in the shipped ternary pack) keep from_mlx's tensor-wide max-code
+    /// scaling and rounding and have their codes rewritten in place.
     fn from_packed(
-        packed: &[u8],
+        mut packed: Vec<u8>,
         rows: usize,
         cols: usize,
         cfg: MlxQuantConfig,
@@ -269,12 +272,13 @@ impl QuantLinear {
         if !matches!(cfg.bits, 1 | 2)
             || group == 0
             || !group.is_multiple_of(64)
+            || (cfg.bits == 1 && !group.is_multiple_of(128))
             || cols == 0
             || !cols.is_multiple_of(group)
             || rows == 0
         {
             return Err(invalid(
-                "requires bits 1/2 and columns divisible by a positive 64-aligned group",
+                "requires bits 1/2 and columns divisible by a positive 64-aligned group (128 for 1-bit)",
             ));
         }
         let count = rows
@@ -300,68 +304,69 @@ impl QuantLinear {
             }
             *scale = bias.abs();
         }
-        let mut sign = vec![0u64; count / 64];
-        let mut nonzero = if ternary {
-            let mut nz = vec![0u64; sign.len()];
-            sign.par_iter_mut()
-                .zip(nz.par_iter_mut())
-                .zip(packed.par_chunks_exact(16))
-                .try_for_each(|((sign, nz), bytes)| -> Result<(), LoadError> {
-                    let mut positive = 0u64;
-                    let mut zero = 0u64;
-                    for (i, bytes) in bytes.chunks_exact(8).enumerate() {
-                        let word = u64::from_le_bytes(bytes.try_into().unwrap());
-                        let low = compact_even_bits(word);
-                        let high = compact_even_bits(word >> 1);
-                        if low & high != 0 {
-                            return Err(invalid("reserved ternary code 3"));
-                        }
-                        positive |= (high as u64) << (32 * i);
-                        zero |= (low as u64) << (32 * i);
-                    }
-                    *sign = positive;
-                    *nz = !zero;
-                    Ok(())
-                })?;
-            Some(nz)
-        } else {
-            sign.par_iter_mut()
-                .zip(packed.par_chunks_exact(8))
-                .for_each(|(sign, bytes)| {
-                    *sign = u64::from_le_bytes(bytes.try_into().unwrap());
-                });
-            None
-        };
+        if ternary && packed.par_iter().any(|b| b & (b >> 1) & 0x55 != 0) {
+            return Err(invalid("reserved ternary code 3"));
+        }
         if !exceptional.is_empty() {
-            // A float16-underflow embedding row in the shipped ternary pack is not
-            // symmetric. Match from_mlx's tensor-wide max code and group rounding.
-            let max_code = if sign.iter().any(|&s| s != 0) {
-                cfg.bits as f32
-            } else if nonzero
-                .as_ref()
-                .is_some_and(|nz| nz.iter().any(|&n| n != u64::MAX))
-            {
-                1.0
-            } else {
-                0.0
-            };
             let per_byte = 8 / cfg.bits as usize;
             let mask = (1u8 << cfg.bits) - 1;
+            let max_code = packed
+                .par_iter()
+                .map(|&b| {
+                    (0..per_byte)
+                        .map(|i| (b >> (i * cfg.bits as usize)) & mask)
+                        .max()
+                        .unwrap()
+                })
+                .max()
+                .unwrap_or(0) as f32;
             for (index, scale, bias) in exceptional {
                 let s_g = bias.abs().max((scale * max_code + bias).abs());
                 scales[index] = s_g;
                 for c in index * group..(index + 1) * group {
-                    let code = (packed[c / per_byte] >> (c % per_byte * cfg.bits as usize)) & mask;
+                    let shift = c % per_byte * cfg.bits as usize;
+                    let code = (packed[c / per_byte] >> shift) & mask;
                     let val = ((scale * code as f32 + bias) / s_g.max(1e-30)).round() as i32;
-                    let bit = 1u64 << (c % 64);
-                    sign[c / 64] = (sign[c / 64] & !bit) | if val > 0 { bit } else { 0 };
-                    if let Some(nz) = &mut nonzero {
-                        nz[c / 64] = (nz[c / 64] & !bit) | if val != 0 { bit } else { 0 };
-                    }
+                    let new = if ternary {
+                        (val + 1) as u8
+                    } else {
+                        (val > 0) as u8
+                    };
+                    packed[c / per_byte] = (packed[c / per_byte] & !(mask << shift)) | new << shift;
                 }
             }
         }
-        Ok(Self::from_planes(rows, cols, group, sign, nonzero, scales))
+        Ok(Self::from_codes(rows, cols, group, ternary, packed, scales))
+    }
+
+    /// Build from packed codes in the MLX word order (see the struct docs). `scales` is
+    /// `[rows * (cols / group)]`; ternary codes must not contain the reserved value 3.
+    pub fn from_codes(
+        rows: usize,
+        cols: usize,
+        group: usize,
+        ternary: bool,
+        codes: Vec<u8>,
+        scales: Vec<f32>,
+    ) -> Self {
+        assert_eq!(cols % 64, 0, "cols must be a multiple of 64");
+        assert_eq!(group % 64, 0, "group must be a multiple of 64");
+        assert!(
+            ternary || group.is_multiple_of(128),
+            "binary group must be a multiple of 128"
+        );
+        let bytes_per_row = if ternary { cols / 4 } else { cols / 8 };
+        assert_eq!(codes.len(), rows * bytes_per_row);
+        assert_eq!(scales.len(), rows * (cols / group));
+        Self {
+            rows,
+            cols,
+            group,
+            ternary,
+            bytes_per_row,
+            codes,
+            scales,
+        }
     }
 
     pub fn from_mlx(t: &MlxQuantTensor) -> Self {
@@ -446,15 +451,7 @@ impl QuantLinear {
                     }
                 }
             });
-        Self {
-            rows,
-            cols,
-            group,
-            ternary,
-            bytes_per_row,
-            codes,
-            scales,
-        }
+        Self::from_codes(rows, cols, group, ternary, codes, scales)
     }
 
     /// `(sign, nonzero)` bit-planes of 64-weight word `w` of row `r`.
@@ -973,15 +970,6 @@ pub struct BonsaiState {
 // Loading
 // ---------------------------------------------------------------------------
 
-fn compact_even_bits(mut x: u64) -> u32 {
-    x &= 0x5555_5555_5555_5555;
-    x = (x | x >> 1) & 0x3333_3333_3333_3333;
-    x = (x | x >> 2) & 0x0f0f_0f0f_0f0f_0f0f;
-    x = (x | x >> 4) & 0x00ff_00ff_00ff_00ff;
-    x = (x | x >> 8) & 0x0000_ffff_0000_ffff;
-    (x | x >> 16) as u32
-}
-
 struct BonsaiLoader {
     file: std::cell::RefCell<fs::File>,
     header: std::collections::HashMap<String, TensorInfo>,
@@ -1040,7 +1028,7 @@ impl BonsaiLoader {
             }
         }
         QuantLinear::from_packed(
-            &self.bytes(w)?,
+            self.bytes(w)?,
             rows,
             cols,
             cfg,
@@ -1575,7 +1563,7 @@ mod tests {
                     .flat_map(u32::to_le_bytes)
                     .collect();
                 let q = QuantLinear::from_packed(
-                    &bytes,
+                    bytes,
                     rows,
                     cols,
                     MlxQuantConfig {
@@ -1607,7 +1595,7 @@ mod tests {
         };
         let bytes = vec![0u8; 16];
         let load = |bytes: &[u8], cols, cfg, scales, biases: &[f32]| {
-            QuantLinear::from_packed(bytes, 1, cols, cfg, scales, biases).is_err()
+            QuantLinear::from_packed(bytes.to_vec(), 1, cols, cfg, scales, biases).is_err()
         };
         assert!(load(&[255; 16], 64, cfg, vec![1.0], &[-1.0]));
         assert!(load(&bytes[..15], 64, cfg, vec![1.0], &[-1.0]));
@@ -1683,7 +1671,7 @@ mod tests {
             .flat_map(u32::to_le_bytes)
             .collect();
         let q = QuantLinear::from_packed(
-            &bytes,
+            bytes,
             1,
             128,
             MlxQuantConfig {
