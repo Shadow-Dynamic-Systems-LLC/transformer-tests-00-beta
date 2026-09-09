@@ -28,6 +28,7 @@ pub mod inference;
 pub mod rope;
 pub mod gemma4_generate;
 pub mod mlx_quant;
+pub mod bonsai;
 
 pub use scaling::{sq_split, sq_unified};
 pub use quantization::{uniform_symmetric_quantize, QuantizationResult};

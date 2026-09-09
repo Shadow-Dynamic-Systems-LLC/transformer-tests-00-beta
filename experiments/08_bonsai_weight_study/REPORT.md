@@ -219,3 +219,65 @@ python3 summarize.py results/bonsai_1bit_vs_base.csv
 ```
 Full-pack runs take ~5 min (1-bit) / ~8 min (ternary); base comparisons ~4 min each;
 the all-layer cross-pack pass ~15 min.
+
+## Appendix: the model's own account, checked against its weights
+
+The user interrogated Bonsai 27B (1-bit, thinking off) about how it was quantized. Its
+answer is generic textbook material; here is each claim against the evidence above.
+
+| Bonsai's claim | Evidence in the weights |
+|---|---|
+| "each weight is represented by its sign and a separate magnitude … shared across all weights with the same sign" | Wrong. One FP16 magnitude per 128 consecutive weights, shared by both signs (section 1). |
+| "weights are divided into groups (e.g., 128 or 256 weights per group). Each group has its own scale factor" | Correct: g128, one scale per group. |
+| "Activations are also quantized to 1-bit" | Not in the shipped model or runtimes. Activations are FP16/BF16 in MLX and the GGUF kernels; only weights are binary. |
+| "Some layers or components may be kept in higher precision (e.g., 8-bit)" | Wrong for the language model: every matrix incl. embeddings, LM head and the 48×5120 DeltaNet projections is 1-bit g128. Only norms, `A_log`, `dt_bias`, `conv1d` are FP16 (a few MB). The vision tower is 4-bit. |
+| "Quantization-Aware Training (QAT) … training the model with simulated quantization errors" | Consistent with section 4: large weights keep the base sign, small weights were re-decided, reconstruction of the base is worse than naive rounding. |
+| "Post-Training Quantization (PTQ) … without retraining" | Not what was done: PTQ would reproduce the naive-recipe codes exactly; 9–13 % of layer-projection signs differ. |
+| "1-bit quantization can be applied to the trinary weights" (re the user's ternary transformer) | Backwards as stated, but the underlying point holds: both Bonsai packs use the same absmean-g128 rule and the same training recipe; the ternary model is the binary alphabet plus a zero code at `|w| < 0.5·absmean` (section 3), trained independently (section 6). |
+
+The model's throughput line in that session (≈20 tok/s, TTFT 0.5–2.1 s) is a useful
+datapoint for the runtime comparison below, but nothing in its answer should be treated
+as a description of PrismML's procedure.
+
+## Runtime reference points (this Mac, the reference Mac, 64 GB M-series)
+
+| runtime | pack | decode tok/s | prompt tok/s | peak memory |
+|---|---|---|---|---|
+| mlx-lm 0.31.3 (stock, Metal) | ternary 2-bit | 32.9 | 8.6 (15-token prompt) | 7.85 GB |
+| mlx-lm (stock) | 1-bit | refuses: `bits 1 is not supported` (needs the PrismML MLX fork) | | |
+| PrismML app (user's session) | 1-bit | ≈20 | | |
+| Rust `bonsai.rs` (scalar bit loops, all cores, f32) | ternary 2-bit | 1.0 | 1.3 (5-token prompt) | ~8 GB packed weights |
+
+The Rust engine is 33× slower than MLX at decode. That gap is the expected cost of a
+scalar `trailing_zeros` bit loop against Metal kernels streaming the same ~7 GB of weights;
+it is the baseline the NEON kernel work will be measured against. Load time is 194 s
+because the packer materialises full `u8` code arrays before building bit-planes.
+
+## Rust engine parity (2026-09-09)
+
+`src/bonsai.rs` runs the packed model end to end (Gated DeltaNet, gated GQA attention with
+partial RoPE, SwiGLU, untied LM head) with stateful decode. Against an mlx-lm float32
+reference (`experiments/08_bonsai_weight_study/dump_oracle.py`) on a 5-token prompt:
+
+| stage | rel. Frobenius error | note |
+|---|---|---|
+| embedding | 0 | bit-exact |
+| every decoder layer 0–63 | 0.8–1.5 × 10⁻⁵ | float-summation noise |
+| final norm / logits | 1.1 × 10⁻⁵ / 5.3 × 10⁻⁶ | top-5 identical: `[283, 198, 11, 8, 271]` |
+
+Two conventions had to be taken from the MLX runtime rather than the HF reference:
+the DeltaNet q/k l2-norm adds its 1e-6 epsilon to the *mean* of squares
+(`rms_norm(x)/sqrt(dk)`), not the sum, which matters at the first token where the conv
+output is tiny; and the oracle dump has to pass a causal mask to full-attention layers when
+calling them directly (an un-masked dump silently produces non-causal references).
+`examples/bonsai_probe.rs --trace` compares every layer-0 intermediate against
+`experiments/08_bonsai_weight_study/trace_layer0.py` for future regressions.
+
+### Reproduce the engine check
+
+```bash
+cd experiments/bonsai && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python mlx-lm transformers torch numpy safetensors
+.venv/bin/python ../08_bonsai_weight_study/dump_oracle.py Ternary-Bonsai-27B-mlx-2bit oracle_f32 785,6722,315,9622,374 --f32
+.venv/bin/python ../08_bonsai_weight_study/trace_layer0.py Ternary-Bonsai-27B-mlx-2bit oracle_f32 785,6722,315,9622,374
+cd ../.. && cargo run --release --example bonsai_probe -- experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit experiments/bonsai/oracle_f32 --decode 16
+```
