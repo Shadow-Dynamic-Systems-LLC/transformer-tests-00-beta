@@ -17,11 +17,11 @@ and whether the result is post-training rounding or a trained representation.
 |---|---|---|
 | 1-bit pack | `prism-ml/Bonsai-27B-mlx-1bit` (5.13 GB) | MLX affine, `group_size=128, bits=1`; 498 quantized language-model matrices |
 | Ternary pack | `prism-ml/Ternary-Bonsai-27B-mlx-2bit` (8.49 GB) | MLX affine, `group_size=128, bits=2`; codes use {0,1,2} only |
-| Base | `Qwen/Qwen3.6-27B` shards 1,4,6,7,8 (19.7 GB) | bf16; covers layers 0, 1, 3, `embed_tokens`, `lm_head` |
+| Base | `Qwen/Qwen3.6-27B` shards 1,4,6,7,8,12,13,15 (28 GB) | bf16; covers layers 0, 1, 3, 32, 63, `embed_tokens`, `lm_head` |
 
-Full-pack statistics cover all 64 layers. Base comparisons cover layers 0 and 1 (Gated
-DeltaNet linear attention), layer 3 (first full-attention layer), the embedding and the LM
-head, i.e. 25 matrices, 3.7 B weights.
+Full-pack statistics and the 1-bit-vs-ternary code comparison cover all 64 layers. Base
+comparisons cover layers 0, 1, 32 (Gated DeltaNet linear attention), 3 and 63 (full
+attention), the embedding and the LM head: 40 matrices, 5.2 B weights.
 
 ## Method
 
@@ -105,7 +105,65 @@ weights keep their sign and small weights are the free variables. Correlation of
 the base absmean is 0.43–0.54 for the binary MLP projections versus 0.95–1.0 elsewhere, so
 the MLP magnitudes were re-shaped the most.
 
-### 5. Scale structure: closer to per-output-channel than per-input-group
+### 5. Drift is flat across depth, with layer 0 and the last layer standing out
+
+Sign agreement with the base and reconstruction error by layer (8 matrices each; layer 3
+and 63 have 7):
+
+| layer | type | 1-bit sign agree | 1-bit rel. err (Bonsai / naive) | ternary sign agree | ternary rel. err (Bonsai / naive) |
+|---|---|---|---|---|---|
+| 0 | DeltaNet | 0.868 | 0.698 / 0.605 | 0.951 | 0.579 / 0.516 |
+| 1 | DeltaNet | 0.912 | 0.652 / 0.608 | 0.990 | 0.532 / 0.521 |
+| 3 | full attn | 0.913 | 0.651 / 0.606 | 0.990 | 0.532 / 0.518 |
+| 32 | DeltaNet | 0.866 | 0.695 / 0.620 | 0.974 | 0.564 / 0.534 |
+| 63 | full attn | 0.906 | 0.670 / 0.628 | 0.990 | 0.554 / 0.544 |
+
+There is no monotone depth trend; the middle of the stack moved about as much as layer 0.
+Within every layer the drift ranking is the same: `in_proj_b` > `in_proj_a` > MLP > attention
+projections > embeddings. The naive-recipe error itself rises slightly with depth (0.605 →
+0.628), i.e. deeper base weights are a little less binarisation-friendly.
+
+### 6. The 1-bit and ternary models were trained separately from the same recipe
+
+Comparing codes of the same matrix across the two packs, over all 64 layers:
+
+| quantity | value |
+|---|---|
+| sign agreement where the ternary code is non-zero | 0.975–0.982 per depth bucket; 0.91 (`in_proj_b`) to 1.000 (embedding) per kind |
+| sign of the binary code where the ternary code is zero | 49.7–49.9 % positive (coin flip) |
+| correlation of group scales | 0.69–0.76 by depth; 0.53–0.59 for MLP, 0.93–0.95 for `in_proj_a`/embedding |
+| median `s_binary / s_ternary` | 0.92–0.96 |
+
+If the ternary model were derived from the binary one (or vice versa) the residual 2–3 %
+sign disagreement would not concentrate in the same small-weight population and the scale
+correlation would be near 1. Instead the two packs look like independent QAT runs from the
+same base with the same absmean-g128 rule: they agree wherever the base sign is decisive
+and disagree, at coin-flip rates, exactly where the ternary model chose zero. The binary
+scale is 4–8 % smaller than the ternary one, consistent with training shrinking magnitudes
+when every weight must carry a sign.
+
+### 7. Scale granularity: g128 beats per-channel by very little on the base
+
+Reconstruction error of the base by the naive recipe under three scale granularities
+(mean over analysed layers):
+
+| tensor kind | 1-bit g128 | 1-bit per-row | 1-bit per-tensor | ternary g128 | ternary per-row | ternary per-tensor |
+|---|---|---|---|---|---|---|
+| embed_tokens | 0.601 | 0.604 | 0.619 | 0.512 | 0.515 | 0.530 |
+| q_proj | 0.609 | 0.611 | 0.627 | 0.521 | 0.524 | 0.543 |
+| o_proj | 0.624 | 0.633 | 0.642 | 0.539 | 0.549 | 0.561 |
+| out_proj (DeltaNet) | 0.611 | 0.624 | 0.641 | 0.524 | 0.537 | 0.561 |
+| gate/up/down_proj | 0.604–0.608 | 0.606–0.611 | 0.609–0.616 | 0.515–0.521 | 0.517–0.523 | 0.520–0.529 |
+
+Per-output-channel absmean loses only 0.2–1.3 points of relative error against g128, and
+per-tensor loses 0.5–2.5 points. That is the static picture on the base weights only; the
+value of the 128-group scale in Bonsai is that training can move each group's magnitude
+independently (section 4 shows the MLP scales moved most, with base correlation 0.5–0.6).
+For this repository's vector-alpha work the relevant number is the per-row column: a
+per-channel scale recovers almost all of the g128 reconstruction quality before training,
+and would need training or calibration to make up the rest.
+
+### 8. Scale structure: closer to per-output-channel than per-input-group
 
 Fraction of scale variance explained by the output row (full packs, all layers):
 
@@ -125,10 +183,15 @@ information a per-channel scale would lose. Scale statistics are flat across dep
 
 ## Caveats
 
-- Base comparisons use the pretrained Qwen3.6-27B, not Bonsai's unknown fine-tuning starting
-  point (an instruct/thinking variant may have been used). Drift attributed to QAT may partly
-  be that.
-- Only layers 0, 1, 3 were compared against the base; the full-pack statistics cover all 64.
+- Base comparisons use the released `Qwen/Qwen3.6-27B` checkpoint, which PrismML names as
+  the base. If their fine-tuning started from a further-tuned variant, part of the drift in
+  section 4 would be that rather than QAT. The cross-pack result (section 6) does not depend
+  on the base at all.
+- Only layers 0, 1, 3, 32, 63 were compared against the base; full-pack and cross-pack
+  statistics cover all 64.
+- Reconstruction error of the base is a proxy: Bonsai's objective was model behaviour, not
+  weight reconstruction, so "worse than naive" is evidence of training, not of a worse
+  quantizer.
 - `naive_agree` for ternary uses the exact-threshold recipe; a learned or slightly different
   threshold would change that column but not the zero-rate table.
 
@@ -148,7 +211,11 @@ information a per-channel scale would lose. Scale statistics are flat across dep
 ```bash
 cargo run --release --example bonsai_weight_study -- experiments/bonsai/Bonsai-27B-mlx-1bit --all --csv results/bonsai_1bit_all.csv
 cargo run --release --example bonsai_weight_study -- experiments/bonsai/Bonsai-27B-mlx-1bit \
-    --base experiments/bonsai/Qwen3.6-27B --layers 0,1,3 --csv results/bonsai_1bit_vs_base.csv
+    --base experiments/bonsai/Qwen3.6-27B --other experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit \
+    --layers 0,1,3,32,63 --csv results/bonsai_1bit_vs_base.csv
+cargo run --release --example bonsai_weight_study -- experiments/bonsai/Bonsai-27B-mlx-1bit \
+    --other experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit --all --csv results/bonsai_cross_all.csv
 python3 summarize.py results/bonsai_1bit_vs_base.csv
 ```
-Full-pack runs take ~5 min (1-bit) / ~8 min (ternary); base comparisons ~4 min each.
+Full-pack runs take ~5 min (1-bit) / ~8 min (ternary); base comparisons ~4 min each;
+the all-layer cross-pack pass ~15 min.

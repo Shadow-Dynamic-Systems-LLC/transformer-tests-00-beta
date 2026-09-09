@@ -27,6 +27,8 @@ struct Args {
     layers: Option<Vec<usize>>,
     all: bool,
     csv: Option<PathBuf>,
+    /// Second Bonsai pack (e.g. ternary when `pack` is 1-bit) for code-level comparison.
+    other: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -40,6 +42,7 @@ fn parse_args() -> Result<Args, String> {
         layers: None,
         all: false,
         csv: None,
+        other: None,
     };
     while let Some(flag) = it.next() {
         match flag.as_str() {
@@ -55,6 +58,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--all" => a.all = true,
             "--csv" => a.csv = Some(PathBuf::from(it.next().ok_or("--csv needs a path")?)),
+            "--other" => a.other = Some(PathBuf::from(it.next().ok_or("--other needs a path")?)),
             other => return Err(format!("unknown flag {other}")),
         }
     }
@@ -148,6 +152,20 @@ struct Row {
     row_cv_mean: f32,
     colgroup_cv_mean: f32,
     base: Option<BaseStats>,
+    cross: Option<CrossStats>,
+}
+
+/// Code-level comparison of the same matrix in two packs.
+#[derive(Default)]
+struct CrossStats {
+    /// Sign agreement where both codes are non-zero.
+    sign_agree: f32,
+    /// Fraction of weights zero in either pack (0 for binary/binary).
+    zero_frac: f32,
+    /// Among weights that are zero in exactly one pack, the sign split of the other pack's code (fraction positive).
+    zero_other_pos: f32,
+    corr_s: f32,
+    ratio_s_med: f32,
 }
 
 #[derive(Default)]
@@ -167,6 +185,10 @@ struct BaseStats {
     /// Per |w|/absmean bin (upper edges in `MAG_BINS`): weight count, sign
     /// flips vs. base among non-zero codes, and zero codes.
     mag_bins: Vec<(u64, u64, u64)>,
+    /// Naive-recipe reconstruction error with per-row / per-tensor absmean
+    /// instead of per-group (scale-granularity what-if).
+    rel_err_naive_row: f32,
+    rel_err_naive_tensor: f32,
 }
 
 const MAG_BINS: [f32; 7] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, f32::INFINITY];
@@ -189,7 +211,75 @@ fn group_alphabet(scale: f32, bias: f32, max_code: u8) -> (f32, bool) {
     (s_g, symmetric)
 }
 
-fn analyse(name: &str, t: &MlxQuantTensor, base: Option<&Array2<f32>>) -> Row {
+fn cross_compare(t: &MlxQuantTensor, o: &MlxQuantTensor, s_t: &Array2<f32>) -> Option<CrossStats> {
+    if t.codes.dim() != o.codes.dim() || t.group_size != o.group_size {
+        return None;
+    }
+    let (rows, cols) = t.codes.dim();
+    let g = t.group_size;
+    let groups = cols / g;
+    let max_t = t.codes.iter().copied().max().unwrap_or(0);
+    let max_o = o.codes.iter().copied().max().unwrap_or(0);
+    let mut s_o = Array2::<f32>::zeros((rows, groups));
+    for r in 0..rows {
+        for gi in 0..groups {
+            s_o[[r, gi]] = group_alphabet(o.scales[[r, gi]], o.biases[[r, gi]], max_o).0;
+        }
+    }
+    let (mut agree, mut both, mut zero_any, mut one_zero, mut other_pos) =
+        (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut sx, mut sy, mut sxy, mut sxx, mut syy) = (0f64, 0f64, 0f64, 0f64, 0f64);
+    let mut ratio = Vec::with_capacity(rows * groups);
+    for r in 0..rows {
+        for gi in 0..groups {
+            let (x, y) = (s_t[[r, gi]] as f64, s_o[[r, gi]] as f64);
+            sx += x;
+            sy += y;
+            sxy += x * y;
+            sxx += x * x;
+            syy += y * y;
+            ratio.push((x / y.max(1e-30)) as f32);
+            for c in gi * g..(gi + 1) * g {
+                let tv = ((t.scales[[r, gi]] * t.codes[[r, c]] as f32 + t.biases[[r, gi]])
+                    / s_t[[r, gi]].max(1e-30))
+                .round() as i32;
+                let ov = ((o.scales[[r, gi]] * o.codes[[r, c]] as f32 + o.biases[[r, gi]])
+                    / s_o[[r, gi]].max(1e-30))
+                .round() as i32;
+                match (tv == 0, ov == 0) {
+                    (false, false) => {
+                        both += 1;
+                        agree += ((tv > 0) == (ov > 0)) as u64;
+                    }
+                    (true, true) => zero_any += 1,
+                    (tz, _) => {
+                        zero_any += 1;
+                        one_zero += 1;
+                        other_pos += (if tz { ov > 0 } else { tv > 0 }) as u64;
+                    }
+                }
+            }
+        }
+    }
+    let _ = (max_t, max_o);
+    let n = (rows * groups) as f64;
+    let corr = (n * sxy - sx * sy) / ((n * sxx - sx * sx).sqrt() * (n * syy - sy * sy).sqrt());
+    let (ratio_s_med, _) = median_iqr(&mut ratio);
+    Some(CrossStats {
+        sign_agree: agree as f32 / both.max(1) as f32,
+        zero_frac: zero_any as f32 / (rows * cols) as f32,
+        zero_other_pos: other_pos as f32 / one_zero.max(1) as f32,
+        corr_s: corr as f32,
+        ratio_s_med,
+    })
+}
+
+fn analyse(
+    name: &str,
+    t: &MlxQuantTensor,
+    base: Option<&Array2<f32>>,
+    other: Option<&MlxQuantTensor>,
+) -> Row {
     let (kind, layer) = classify(name);
     let (rows, cols) = t.codes.dim();
     let g = t.group_size;
@@ -252,7 +342,9 @@ fn analyse(name: &str, t: &MlxQuantTensor, base: Option<&Array2<f32>>) -> Row {
         row_cv_mean,
         colgroup_cv_mean,
         base: None,
+        cross: None,
     };
+    row.cross = other.and_then(|o| cross_compare(t, o, &s));
 
     let Some(w) = base else { return row };
     if w.dim() != (rows, cols) {
@@ -272,7 +364,22 @@ fn analyse(name: &str, t: &MlxQuantTensor, base: Option<&Array2<f32>>) -> Row {
     let (mut agree, mut agree_large, mut n_large, mut zeros, mut naive_agree) =
         (0u64, 0u64, 0u64, 0u64, 0u64);
     let (mut err_b, mut err_n, mut norm) = (0f64, 0f64, 0f64);
+    let (mut err_row, mut err_tensor) = (0f64, 0f64);
     let mut mag_bins = vec![(0u64, 0u64, 0u64); MAG_BINS.len()];
+    let row_absmean: Vec<f32> = w
+        .outer_iter()
+        .map(|r| r.iter().map(|x| x.abs()).sum::<f32>() / cols as f32)
+        .collect();
+    let tensor_absmean = row_absmean.iter().sum::<f32>() / rows as f32;
+    let naive_at = |wv: f32, sc: f32| -> f32 {
+        if ternary {
+            (wv / sc.max(1e-30)).round().clamp(-1.0, 1.0) * sc
+        } else if wv >= 0.0 {
+            sc
+        } else {
+            -sc
+        }
+    };
     for r in 0..rows {
         for gi in 0..groups {
             let s_g = s[[r, gi]];
@@ -334,6 +441,10 @@ fn analyse(name: &str, t: &MlxQuantTensor, base: Option<&Array2<f32>>) -> Row {
                 err_b += (d * d) as f64;
                 let dn = wv - naive as f32 * absmean;
                 err_n += (dn * dn) as f64;
+                let dr = wv - naive_at(wv, row_absmean[r]);
+                err_row += (dr * dr) as f64;
+                let dt = wv - naive_at(wv, tensor_absmean);
+                err_tensor += (dt * dt) as f64;
                 norm += (wv * wv) as f64;
             }
         }
@@ -359,11 +470,13 @@ fn analyse(name: &str, t: &MlxQuantTensor, base: Option<&Array2<f32>>) -> Row {
         rel_err_bonsai: (err_b / norm).sqrt() as f32,
         rel_err_naive: (err_n / norm).sqrt() as f32,
         mag_bins,
+        rel_err_naive_row: (err_row / norm).sqrt() as f32,
+        rel_err_naive_tensor: (err_tensor / norm).sqrt() as f32,
     });
     row
 }
 
-const CSV_HEADER: &str = "name,kind,layer,rows,cols,code_hist,symmetric_frac,s_mean,s_cv,between_row_var_frac,row_cv_mean,colgroup_cv_mean,corr_s_absmean,ratio_absmean_med,ratio_absmean_iqr,ratio_rms_med,ratio_ls_med,ratio_ls_iqr,sign_agree,sign_agree_large,zero_frac,naive_agree,rel_err_bonsai,rel_err_naive,mag_bin_count,mag_bin_flip,mag_bin_zero";
+const CSV_HEADER: &str = "name,kind,layer,rows,cols,code_hist,symmetric_frac,s_mean,s_cv,between_row_var_frac,row_cv_mean,colgroup_cv_mean,corr_s_absmean,ratio_absmean_med,ratio_absmean_iqr,ratio_rms_med,ratio_ls_med,ratio_ls_iqr,sign_agree,sign_agree_large,zero_frac,naive_agree,rel_err_bonsai,rel_err_naive,rel_err_naive_row,rel_err_naive_tensor,mag_bin_count,mag_bin_flip,mag_bin_zero,x_sign_agree,x_zero_frac,x_zero_other_pos,x_corr_s,x_ratio_s_med";
 
 fn csv_line(r: &Row) -> String {
     let hist = r
@@ -404,7 +517,14 @@ fn csv_line(r: &Row) -> String {
             b.rel_err_bonsai,
             b.rel_err_naive
         )),
-        None => line.push_str(&",".repeat(15)),
+        None => line.push_str(&",".repeat(12)),
+    }
+    match &r.base {
+        Some(b) => line.push_str(&format!(
+            ",{:.4},{:.4}",
+            b.rel_err_naive_row, b.rel_err_naive_tensor
+        )),
+        None => line.push_str(",,"),
     }
     if let Some(b) = &r.base {
         for idx in 0..3 {
@@ -417,6 +537,15 @@ fn csv_line(r: &Row) -> String {
             line.push(',');
             line.push_str(&col);
         }
+    } else {
+        line.push_str(",,,");
+    }
+    match &r.cross {
+        Some(x) => line.push_str(&format!(
+            ",{:.4},{:.4},{:.4},{:.4},{:.4}",
+            x.sign_agree, x.zero_frac, x.zero_other_pos, x.corr_s, x.ratio_s_med
+        )),
+        None => line.push_str(",,,,,"),
     }
     line
 }
@@ -453,6 +582,16 @@ fn print_row(r: &Row) {
             .collect::<Vec<_>>()
             .join(" | ");
         println!("{:<58} |w|/absmean bins: {bins}", "");
+        println!(
+            "{:<58} naive rel_err by scale granularity: g128={:.4} row={:.4} tensor={:.4}",
+            "", b.rel_err_naive, b.rel_err_naive_row, b.rel_err_naive_tensor
+        );
+    }
+    if let Some(x) = &r.cross {
+        println!(
+            "{:<58} cross-pack: sign_agree(nonzero)={:.4} zero_frac={:.3} zero_other_pos={:.3} corr_s={:.3} s_ratio={:.3}",
+            "", x.sign_agree, x.zero_frac, x.zero_other_pos, x.corr_s, x.ratio_s_med
+        );
     }
 }
 
@@ -477,6 +616,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
     let base = args.base.as_deref().map(BaseIndex::open).transpose()?;
+    let other = args
+        .other
+        .as_ref()
+        .map(|dir| -> Result<_, Box<dyn Error>> {
+            let cfg =
+                MlxQuantConfig::from_config_json(&fs::read_to_string(dir.join("config.json"))?)?;
+            Ok((dir.join("model.safetensors"), cfg))
+        })
+        .transpose()?;
     println!(
         "pack {:?}: bits={} group={} tensors={} base={}",
         args.pack,
@@ -493,7 +641,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     for name in &names {
         let t = load_quantized(&file, name, cfg)?;
         let w = base.as_ref().and_then(|b| b.load(&base_name(name)));
-        let row = analyse(name, &t, w.as_ref());
+        let o = other
+            .as_ref()
+            .map(|(path, ocfg)| load_quantized(path, name, *ocfg))
+            .transpose()?;
+        let row = analyse(name, &t, w.as_ref(), o.as_ref());
         print_row(&row);
         if let Some(f) = csv.as_mut() {
             writeln!(f, "{}", csv_line(&row))?;

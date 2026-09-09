@@ -49,7 +49,7 @@ if ternary:
 print("### By tensor kind (mean over layers)\n")
 table(rows, fmt_cols, lambda r: r["kind"])
 if has_base:
-    base_cols = ["corr_s_absmean", "ratio_absmean_med", "ratio_rms_med", "ratio_ls_med", "ratio_ls_iqr", "sign_agree", "sign_agree_large", "zero_frac", "naive_agree", "rel_err_bonsai", "rel_err_naive"]
+    base_cols = ["corr_s_absmean", "ratio_absmean_med", "ratio_rms_med", "ratio_ls_med", "ratio_ls_iqr", "sign_agree", "sign_agree_large", "zero_frac", "naive_agree", "rel_err_bonsai", "rel_err_naive", "rel_err_naive_row", "rel_err_naive_tensor"]
     print("### Base comparison by tensor kind\n")
     table([r for r in rows if r["corr_s_absmean"] is not None], base_cols, lambda r: r["kind"])
     print("### Base comparison by layer\n")
@@ -75,6 +75,19 @@ def bins_table(title, rs):
 if has_base and rows[0].get("mag_bin_count"):
     bins_table("Sign flips / zeros vs base magnitude: layer tensors (pooled)", [r for r in rows if r["layer"]])
     bins_table("Sign flips / zeros vs base magnitude: embed_tokens + lm_head (pooled)", [r for r in rows if not r["layer"]])
+has_cross = any(r.get("x_sign_agree") is not None for r in rows)
+if has_cross:
+    xc = ["x_sign_agree", "x_zero_frac", "x_zero_other_pos", "x_corr_s", "x_ratio_s_med"]
+    xr = [r for r in rows if r.get("x_sign_agree") is not None]
+    print("### Cross-pack (this pack vs --other) by tensor kind\n")
+    table(xr, xc, lambda r: r["kind"])
+    lx = [r for r in xr if r["layer"]]
+    if len({r["layer"] for r in lx}) > 8:
+        print("### Cross-pack by depth (layer buckets of 8)\n")
+        table(lx, xc, lambda r: int(r["layer"]) // 8 * 8)
+    elif lx:
+        print("### Cross-pack by layer\n")
+        table(lx, xc, lambda r: int(r["layer"]))
 layered = [r for r in rows if r["layer"]]
 if len({r["layer"] for r in layered}) > 8:
     print("### Depth trend (layer buckets of 8, all kinds)\n")
