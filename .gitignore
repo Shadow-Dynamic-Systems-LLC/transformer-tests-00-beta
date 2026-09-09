@@ -35,3 +35,4 @@ experiments/**/tinyllama_vector_alpha_results.csv
 
 # Temporary files
 *.tmp
+/experiments/bonsai/

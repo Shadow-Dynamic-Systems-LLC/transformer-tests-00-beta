@@ -291,8 +291,7 @@ fn bytes_to_f32_vec(bytes: &[u8], dtype: Dtype, n: usize) -> Result<Vec<f32>, Lo
         Dtype::I64 => {
             for chunk in bytes[..expected_bytes].chunks_exact(8) {
                 let v = i64::from_le_bytes([
-                    chunk[0], chunk[1], chunk[2], chunk[3],
-                    chunk[4], chunk[5], chunk[6], chunk[7],
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
                 ]);
                 out.push(v as f32);
             }
@@ -315,6 +314,12 @@ fn bytes_to_f32_vec(bytes: &[u8], dtype: Dtype, n: usize) -> Result<Vec<f32>, Lo
 ///
 /// Reads raw bytes for a tensor given an already-open file handle, the
 /// `TensorInfo` from the header, and the data-region start offset.
+/// Parse a safetensors header and return the tensor table plus the byte
+/// offset where the data region starts (for use with `read_tensor_bytes_pub`).
+pub fn read_header_pub(path: &Path) -> Result<(HashMap<String, TensorInfo>, u64), LoadError> {
+    read_header(path)
+}
+
 pub fn read_tensor_bytes_pub(
     file: &mut fs::File,
     info: &TensorInfo,
@@ -371,7 +376,12 @@ pub fn bytes_to_f32_vec_pub(bytes: &[u8], dtype: Dtype, n: usize) -> Result<Vec<
 /// Baking `weight_scale` into the stored weights gives equivalent results:
 /// `act_quant(x) @ (w_unscaled * weight_scale).T`.
 /// Therefore non-zero entries are stored as `±weight_scale`.
-pub fn unpack_u8_ternary(bytes: &[u8], n_packed_rows: usize, n_cols: usize, scale: f32) -> Array2<f32> {
+pub fn unpack_u8_ternary(
+    bytes: &[u8],
+    n_packed_rows: usize,
+    n_cols: usize,
+    scale: f32,
+) -> Array2<f32> {
     let n_logical_rows = n_packed_rows * 4;
     let mut out = Array2::<f32>::zeros((n_logical_rows, n_cols));
 
@@ -384,10 +394,10 @@ pub fn unpack_u8_ternary(bytes: &[u8], n_packed_rows: usize, n_cols: usize, scal
                 // Encoding: stored = w + 1  →  w = stored - 1
                 // Effective weight = w * scale  (AutoBitLinear multiplies by weight_scale)
                 let val = match bits {
-                    0b00 => -scale,   // w = -1 → -scale
-                    0b01 => 0.0f32,   // w =  0
-                    0b10 => scale,    // w = +1 → +scale
-                    _ => 0.0f32,      // 0b11 never present
+                    0b00 => -scale, // w = -1 → -scale
+                    0b01 => 0.0f32, // w =  0
+                    0b10 => scale,  // w = +1 → +scale
+                    _ => 0.0f32,    // 0b11 never present
                 };
                 out[[i + k * n_packed_rows, j]] = val;
             }
@@ -593,8 +603,9 @@ impl SafetensorsLoader {
         let mut file = fs::File::open(path)?;
         let bytes = read_tensor_bytes(&mut file, info, data_start)?;
         let floats = bytes_to_f32_vec(&bytes, info.dtype, info.n_elements())?;
-        let arr = Array2::from_shape_vec((info.shape[0], info.shape[1]), floats)
-            .map_err(|e| LoadError::ParseError(format!("reshape failed for {}: {}", tensor_name, e)))?;
+        let arr = Array2::from_shape_vec((info.shape[0], info.shape[1]), floats).map_err(|e| {
+            LoadError::ParseError(format!("reshape failed for {}: {}", tensor_name, e))
+        })?;
         Ok(Some(arr))
     }
 
@@ -621,10 +632,9 @@ impl SafetensorsLoader {
             2 => {
                 let bytes = read_tensor_bytes(file, info, data_start)?;
                 let floats = bytes_to_f32_vec(&bytes, info.dtype, info.n_elements())?;
-                let arr = Array2::from_shape_vec((info.shape[0], info.shape[1]), floats)
-                    .map_err(|e| {
-                        LoadError::ParseError(format!("reshape 2D {} failed: {}", name, e))
-                    })?;
+                let arr = Array2::from_shape_vec((info.shape[0], info.shape[1]), floats).map_err(
+                    |e| LoadError::ParseError(format!("reshape 2D {} failed: {}", name, e)),
+                )?;
                 container.add_weight(name, arr);
             }
             _ => {
@@ -635,7 +645,12 @@ impl SafetensorsLoader {
                 let bytes = read_tensor_bytes(file, info, data_start)?;
                 let floats = bytes_to_f32_vec(&bytes, info.dtype, info.n_elements())?;
                 let arr = Array2::from_shape_vec((rows, cols), floats).map_err(|e| {
-                    LoadError::ParseError(format!("reshape {}D {} failed: {}", info.shape.len(), name, e))
+                    LoadError::ParseError(format!(
+                        "reshape {}D {} failed: {}",
+                        info.shape.len(),
+                        name,
+                        e
+                    ))
                 })?;
                 container.add_weight(name, arr);
             }
@@ -713,9 +728,7 @@ mod tests {
     /// Creates a file with two tensors:
     /// - "weight": F32 [2, 3]
     /// - "bias":   F32 [3]
-    fn make_safetensors_bytes(
-        tensors: &[(&str, Dtype, Vec<usize>, Vec<f32>)],
-    ) -> Vec<u8> {
+    fn make_safetensors_bytes(tensors: &[(&str, Dtype, Vec<usize>, Vec<f32>)]) -> Vec<u8> {
         // Build data region first to compute offsets
         let mut data: Vec<u8> = Vec::new();
         let mut offsets: Vec<(u64, u64)> = Vec::new();
@@ -784,7 +797,11 @@ mod tests {
 
         // -2.0f32 = 0xC000_0000 → BF16 = 0xC000 → bytes [0x00, 0xC0]
         let neg_two = bf16_to_f32([0x00, 0xC0]);
-        assert!((neg_two - (-2.0f32)).abs() < 1e-6, "expected -2.0, got {}", neg_two);
+        assert!(
+            (neg_two - (-2.0f32)).abs() < 1e-6,
+            "expected -2.0, got {}",
+            neg_two
+        );
     }
 
     #[test]
@@ -799,7 +816,11 @@ mod tests {
 
         // -1.0 in F16 = 0xBC00 → [0x00, 0xBC]
         let neg_one = f16_to_f32([0x00, 0xBC]);
-        assert!((neg_one - (-1.0f32)).abs() < 1e-4, "expected -1.0, got {}", neg_one);
+        assert!(
+            (neg_one - (-1.0f32)).abs() < 1e-4,
+            "expected -1.0, got {}",
+            neg_one
+        );
 
         // Infinity: 0x7C00 → [0x00, 0x7C]
         let inf = f16_to_f32([0x00, 0x7C]);
@@ -835,7 +856,7 @@ mod tests {
 
         let bytes = make_safetensors_bytes(&[
             ("weight", Dtype::F32, vec![2, 3], values_2d.clone()),
-            ("bias",   Dtype::F32, vec![3],    values_1d.clone()),
+            ("bias", Dtype::F32, vec![3], values_1d.clone()),
         ]);
 
         let mut tmp = NamedTempFile::new().unwrap();
@@ -860,9 +881,7 @@ mod tests {
     #[test]
     fn test_load_file_bf16() {
         let values = vec![1.0f32, -1.0, 2.0, 0.5, -0.5, 0.0];
-        let bytes = make_safetensors_bytes(&[
-            ("w", Dtype::BF16, vec![2, 3], values.clone()),
-        ]);
+        let bytes = make_safetensors_bytes(&[("w", Dtype::BF16, vec![2, 3], values.clone())]);
 
         let mut tmp = NamedTempFile::new().unwrap();
         tmp.write_all(&bytes).unwrap();
@@ -875,16 +894,16 @@ mod tests {
             assert!(
                 (got - expected).abs() < 1e-2,
                 "element {}: expected {}, got {}",
-                i, expected, got
+                i,
+                expected,
+                got
             );
         }
     }
 
     #[test]
     fn test_inspect() {
-        let bytes = make_safetensors_bytes(&[
-            ("a", Dtype::F32, vec![4, 8], vec![0.0; 32]),
-        ]);
+        let bytes = make_safetensors_bytes(&[("a", Dtype::F32, vec![4, 8], vec![0.0; 32])]);
 
         let mut tmp = NamedTempFile::new().unwrap();
         tmp.write_all(&bytes).unwrap();
@@ -901,7 +920,7 @@ mod tests {
         let values = vec![1.0f32, 2.0, 3.0, 4.0];
         let bytes = make_safetensors_bytes(&[
             ("mat", Dtype::F32, vec![2, 2], values.clone()),
-            ("vec", Dtype::F32, vec![2],    vec![5.0, 6.0]),
+            ("vec", Dtype::F32, vec![2], vec![5.0, 6.0]),
         ]);
 
         let mut tmp = NamedTempFile::new().unwrap();
@@ -921,9 +940,8 @@ mod tests {
 
     #[test]
     fn test_load_tensor_1d() {
-        let bytes = make_safetensors_bytes(&[
-            ("norm", Dtype::F32, vec![4], vec![1.0, 2.0, 3.0, 4.0]),
-        ]);
+        let bytes =
+            make_safetensors_bytes(&[("norm", Dtype::F32, vec![4], vec![1.0, 2.0, 3.0, 4.0])]);
 
         let mut tmp = NamedTempFile::new().unwrap();
         tmp.write_all(&bytes).unwrap();
@@ -943,15 +961,21 @@ mod tests {
         let dir = TempDir::new().unwrap();
 
         // Shard 1: embedding
-        let shard1_bytes = make_safetensors_bytes(&[
-            ("model.embed_tokens.weight", Dtype::F32, vec![10, 8], vec![0.1f32; 80]),
-        ]);
+        let shard1_bytes = make_safetensors_bytes(&[(
+            "model.embed_tokens.weight",
+            Dtype::F32,
+            vec![10, 8],
+            vec![0.1f32; 80],
+        )]);
         fs::write(dir.path().join("shard-1-of-2.safetensors"), &shard1_bytes).unwrap();
 
         // Shard 2: a projection
-        let shard2_bytes = make_safetensors_bytes(&[
-            ("model.layers.0.self_attn.q_proj.weight", Dtype::F32, vec![8, 8], vec![0.2f32; 64]),
-        ]);
+        let shard2_bytes = make_safetensors_bytes(&[(
+            "model.layers.0.self_attn.q_proj.weight",
+            Dtype::F32,
+            vec![8, 8],
+            vec![0.2f32; 64],
+        )]);
         fs::write(dir.path().join("shard-2-of-2.safetensors"), &shard2_bytes).unwrap();
 
         // Index file
@@ -1001,9 +1025,8 @@ mod tests {
     #[test]
     fn test_higher_rank_flattened() {
         // 3D tensor [2, 3, 4] should be stored as 2D [2, 12]
-        let bytes = make_safetensors_bytes(&[
-            ("tensor3d", Dtype::F32, vec![2, 3, 4], vec![1.0f32; 24]),
-        ]);
+        let bytes =
+            make_safetensors_bytes(&[("tensor3d", Dtype::F32, vec![2, 3, 4], vec![1.0f32; 24])]);
 
         let mut tmp = NamedTempFile::new().unwrap();
         tmp.write_all(&bytes).unwrap();
