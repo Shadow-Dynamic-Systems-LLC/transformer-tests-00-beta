@@ -1,6 +1,6 @@
 //! Micro-benchmark for `QuantLinear::matmul` on synthetic bit-planes at Bonsai shapes.
 //!
-//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--full-shapes]
+//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--membw] [--full-shapes]
 //!
 //! Prints ms per call and effective weight bandwidth (planes + scales) so decode
 //! `--full-shapes` projects one decode step using every projection's multiplicity.
@@ -10,6 +10,24 @@ use std::time::Instant;
 
 use ndarray::Array2;
 use sds_quantization::bonsai::QuantLinear;
+
+/// DRAM streaming ceiling: all threads sum a 4 GB buffer in 1 MB jobs (`--membw`).
+fn membw() {
+    use rayon::prelude::*;
+    let buf: Vec<u64> = (0..(4usize << 30) / 8).map(|i| i as u64).collect();
+    for _ in 0..3 {
+        let t0 = Instant::now();
+        let sum: u64 = buf
+            .par_chunks(1 << 17)
+            .map(|c| c.iter().fold(0u64, |a, &b| a.wrapping_add(b)))
+            .reduce(|| 0, |a, b| a.wrapping_add(b));
+        let dt = t0.elapsed().as_secs_f64();
+        println!(
+            "membw: {:.1} GB/s (sum {sum})",
+            (buf.len() * 8) as f64 / dt / 1e9
+        );
+    }
+}
 
 fn lcg(state: &mut u64) -> u64 {
     *state = state
@@ -35,6 +53,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--int8") {
         sds_quantization::bonsai::set_int8_activations(true);
+    }
+    if args.iter().any(|a| a == "--membw") {
+        return membw();
     }
     let seq: usize = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
     assert!(seq > 0, "seq must be positive");

@@ -20,6 +20,7 @@
 use std::fs;
 use std::path::Path;
 
+pub mod pool;
 pub mod repeat_probe;
 
 use ndarray::{Array2, Axis};
@@ -32,6 +33,19 @@ static INT8_ACTIVATIONS: AtomicBool = AtomicBool::new(false);
 
 pub fn set_int8_activations(on: bool) {
     INT8_ACTIVATIONS.store(on, Ordering::Relaxed);
+}
+
+/// Rows per pool chunk in `rows_par` (`BONSAI_MIN_ROWS`, default 16). Larger chunks give
+/// the hardware prefetcher longer contiguous streams; smaller ones balance P/E cores better.
+fn min_rows_per_job() -> usize {
+    static ROWS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *ROWS.get_or_init(|| {
+        std::env::var("BONSAI_MIN_ROWS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(16)
+    })
 }
 
 pub fn int8_activations() -> bool {
@@ -544,10 +558,17 @@ impl QuantLinear {
         if self.rows * self.cols <= 1 << 20 {
             ys.chunks_mut(seq).enumerate().for_each(|(r, o)| f(r, o));
         } else {
-            ys.par_chunks_mut(seq)
-                .enumerate()
-                .with_min_len(4)
-                .for_each(|(r, o)| f(r, o));
+            let base = ys.as_mut_ptr() as usize;
+            pool::global().run(self.rows, min_rows_per_job(), &|r0, r1| {
+                for r in r0..r1 {
+                    // SAFETY: rows are claimed exactly once, so these slices are disjoint
+                    // and `ys` outlives the call.
+                    let o = unsafe {
+                        std::slice::from_raw_parts_mut((base as *mut f32).add(r * seq), seq)
+                    };
+                    f(r, o);
+                }
+            });
         }
         let out = if seq == 1 {
             ys
@@ -1291,76 +1312,118 @@ impl BonsaiModel {
         let heads_per_k = hv / hk;
         let mut core = Array2::zeros((seq, value_dim));
         let inv_sqrt_dk = 1.0 / (dk as f32).sqrt();
-        let mut qn = vec![0f32; key_dim];
-        let mut kn = vec![0f32; key_dim];
-        let mut delta = vec![0f32; dv];
-        let mut out = vec![0f32; dv];
+        // l2norm q and k per head, for every token up front (shared by the value heads of
+        // a key group). mlx-lm computes this as `rms_norm(x, eps=1e-6) / sqrt(dk)`, i.e.
+        // eps is added to the *mean* of squares (HF's l2norm adds it to the sum). The MLX
+        // form is the runtime Bonsai ships on, and the two differ measurably at the first
+        // token where the conv output is small.
+        let mut qn_all = vec![0f32; seq * key_dim];
+        let mut kn_all = vec![0f32; seq * key_dim];
         for t in 0..seq {
             let row = conv_out.row(t);
             let row = row.as_slice().unwrap();
-            // l2norm q and k per head. mlx-lm computes this as
-            // `rms_norm(x, eps=1e-6) / sqrt(dk)`, i.e. eps is added to the
-            // *mean* of squares (HF's l2norm adds it to the sum). The MLX form is
-            // the runtime Bonsai ships on, and the two differ measurably at the
-            // first token where the conv output is small.
             for h in 0..hk {
-                for (dst, off) in [(&mut qn, 0usize), (&mut kn, key_dim)] {
+                for (dst, off) in [(&mut qn_all, 0usize), (&mut kn_all, key_dim)] {
                     let sl = &row[off + h * dk..off + (h + 1) * dk];
                     let inv =
                         1.0 / (sl.iter().map(|v| v * v).sum::<f32>() + dk as f32 * 1e-6).sqrt();
                     for (d, &v) in sl.iter().enumerate() {
-                        dst[h * dk + d] = v * inv;
+                        dst[t * key_dim + h * dk + d] = v * inv;
                     }
                 }
             }
             for d in 0..key_dim {
-                qn_trace[[t, d]] = qn[d] * inv_sqrt_dk;
-                kn_trace[[t, d]] = kn[d];
+                qn_trace[[t, d]] = qn_all[t * key_dim + d] * inv_sqrt_dk;
+                kn_trace[[t, d]] = kn_all[t * key_dim + d];
             }
-            for h in 0..hv {
+        }
+        // Heads are independent: each runs its own state sequentially over the tokens,
+        // heads in parallel. Two passes over S per token: decay fused with kv_mem = Sᵀk,
+        // then the rank-1 update fused with out = Sᵀq.
+        let mut core_h = vec![0f32; hv * seq * dv];
+        let mut raw_h = vec![0f32; hv * seq * dv];
+        let (ssm_ptr, core_ptr, raw_ptr) = (
+            ssm.as_mut_ptr() as usize,
+            core_h.as_mut_ptr() as usize,
+            raw_h.as_mut_ptr() as usize,
+        );
+        pool::global().run(hv, 2, &|h0, h1| {
+            let mut delta = vec![0f32; dv];
+            let mut out = vec![0f32; dv];
+            for h in h0..h1 {
+                // SAFETY: heads are claimed exactly once, so these per-head slices are
+                // disjoint and the backing vectors outlive the call.
+                let (s, core_h, raw_h) = unsafe {
+                    (
+                        std::slice::from_raw_parts_mut(
+                            (ssm_ptr as *mut f32).add(h * dk * dv),
+                            dk * dv,
+                        ),
+                        std::slice::from_raw_parts_mut(
+                            (core_ptr as *mut f32).add(h * seq * dv),
+                            seq * dv,
+                        ),
+                        std::slice::from_raw_parts_mut(
+                            (raw_ptr as *mut f32).add(h * seq * dv),
+                            seq * dv,
+                        ),
+                    )
+                };
                 let kh = h / heads_per_k;
-                let q = &qn[kh * dk..(kh + 1) * dk];
-                let k = &kn[kh * dk..(kh + 1) * dk];
-                let v = &row[2 * key_dim + h * dv..2 * key_dim + (h + 1) * dv];
-                let beta = sigmoid(b[[t, h]]);
-                let decay = (-(g.a_log[h].exp()) * softplus(a[[t, h]] + g.dt_bias[h])).exp();
-                let s = &mut ssm[h * dk * dv..(h + 1) * dk * dv]; // [dk][dv]
-                for val in s.iter_mut() {
-                    *val *= decay;
-                }
-                // kv_mem[j] = Σ_i S[i][j] k[i]; delta = (v - kv_mem) * beta
-                delta.fill(0.0);
-                for i in 0..dk {
-                    let ki = k[i];
-                    let srow = &s[i * dv..(i + 1) * dv];
+                for t in 0..seq {
+                    let row = conv_out.row(t);
+                    let row = row.as_slice().unwrap();
+                    let q = &qn_all[t * key_dim + kh * dk..][..dk];
+                    let k = &kn_all[t * key_dim + kh * dk..][..dk];
+                    let v = &row[2 * key_dim + h * dv..2 * key_dim + (h + 1) * dv];
+                    let beta = sigmoid(b[[t, h]]);
+                    let decay = (-(g.a_log[h].exp()) * softplus(a[[t, h]] + g.dt_bias[h])).exp();
+                    // S *= decay; kv_mem[j] = Σ_i S[i][j] k[i]; delta = (v - kv_mem) * beta
+                    delta.fill(0.0);
+                    for i in 0..dk {
+                        let ki = k[i];
+                        let srow = &mut s[i * dv..(i + 1) * dv];
+                        for j in 0..dv {
+                            srow[j] *= decay;
+                            delta[j] += srow[j] * ki;
+                        }
+                    }
                     for j in 0..dv {
-                        delta[j] += srow[j] * ki;
+                        delta[j] = (v[j] - delta[j]) * beta;
+                    }
+                    // S[i][j] += k[i] delta[j]; out[j] = Σ_i S[i][j] q[i] / sqrt(dk)
+                    out.fill(0.0);
+                    for i in 0..dk {
+                        let (ki, qi) = (k[i], q[i] * inv_sqrt_dk);
+                        let srow = &mut s[i * dv..(i + 1) * dv];
+                        for j in 0..dv {
+                            srow[j] += ki * delta[j];
+                            out[j] += srow[j] * qi;
+                        }
+                    }
+                    raw_h[t * dv..(t + 1) * dv].copy_from_slice(&out);
+                    // gated RMSNorm: rms_norm(out) * w * silu(z)
+                    let inv = 1.0
+                        / (out.iter().map(|v| v * v).sum::<f32>() / dv as f32 + cfg.rms_norm_eps)
+                            .sqrt();
+                    for j in 0..dv {
+                        core_h[t * dv + j] =
+                            out[j] * inv * g.norm_weight[j] * silu(z[[t, h * dv + j]]);
                     }
                 }
-                for j in 0..dv {
-                    delta[j] = (v[j] - delta[j]) * beta;
-                }
-                // S[i][j] += k[i] delta[j]; out[j] = Σ_i S[i][j] q[i] / sqrt(dk)
-                out.fill(0.0);
-                for i in 0..dk {
-                    let (ki, qi) = (k[i], q[i] * inv_sqrt_dk);
-                    let srow = &mut s[i * dv..(i + 1) * dv];
-                    for j in 0..dv {
-                        srow[j] += ki * delta[j];
-                        out[j] += srow[j] * qi;
-                    }
-                }
-                for j in 0..dv {
-                    core_raw[[t, h * dv + j]] = out[j];
-                }
-                // gated RMSNorm: rms_norm(out) * w * silu(z)
-                let inv = 1.0
-                    / (out.iter().map(|v| v * v).sum::<f32>() / dv as f32 + cfg.rms_norm_eps)
-                        .sqrt();
-                for j in 0..dv {
-                    core[[t, h * dv + j]] =
-                        out[j] * inv * g.norm_weight[j] * silu(z[[t, h * dv + j]]);
-                }
+            }
+        });
+        for h in 0..hv {
+            let core_h = &core_h[h * seq * dv..(h + 1) * seq * dv];
+            let raw_h = &raw_h[h * seq * dv..(h + 1) * seq * dv];
+            for t in 0..seq {
+                core.row_mut(t)
+                    .slice_mut(ndarray::s![h * dv..(h + 1) * dv])
+                    .assign(&ndarray::ArrayView1::from(&core_h[t * dv..(t + 1) * dv]));
+                core_raw
+                    .row_mut(t)
+                    .slice_mut(ndarray::s![h * dv..(h + 1) * dv])
+                    .assign(&ndarray::ArrayView1::from(&raw_h[t * dv..(t + 1) * dv]));
             }
         }
         *state = Some((conv_state, ssm));
