@@ -104,6 +104,16 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
   scaling/rounding for exceptional affine groups. Do not remove that fallback.
 - Repo is not rustfmt-clean: use `rustfmt <file>`, never bare `cargo fmt`.
 
+## Portability (untested)
+
+All NEON kernels are `cfg(target_arch = "aarch64")` with a scalar fallback
+(`row_dot_reference`), so the engine should build and run slowly on x86 Linux/Windows.
+Nobody has tried: a `cargo check --target x86_64-unknown-linux-gnu` from the Mac stops at
+the `tokenizers` crate's C deps (`onig_sys`, `esaxx-rs`), not at our code. The natural
+x86 port is the int8 path on AVX-512 VNNI (`vpdpbusd` ≙ `usdot`) with the lane permutation
+redone. CUDA: llama.cpp mainline already has Q1_0 (1-bit) and Q2_0 (ternary) kernels, so
+that route may be a pack-to-GGUF export rather than our own kernels.
+
 ## Sidecar / Declarative-Attention surfaces (`src/bonsai/attention_ctl.rs`)
 
 For the read-head experiments (docs/INFERENCE_SIDECAR_RESEARCH.md) and Declarative
