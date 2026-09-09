@@ -32,7 +32,10 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - **Spin/park row pool (2026-09-09, latest)**: `src/bonsai/pool.rs` replaces rayon on the decode
   path (`rows_par` matmuls and the GDN recurrence). Workers claim row chunks with one CAS on
   a packed `(epoch, next_row)` word, completion is counted in rows, workers spin ~2 ms then
-  park. Rayon cost ~100 µs wake+join per call × ~500 calls/token. **Lesson**: never mix a
+  park. Rayon cost ~100 µs wake+join per call × ~500 calls/token. `rows` lives inside the state word: keeping it in a
+  separate field let a worker claim rows of a finished job with the *next* job's row count
+  (intermittent out-of-range panic; `pool_claims_never_cross_jobs` covers it), and a
+  worker panic is caught, counted and re-raised on the caller. **Lesson**: never mix a
   spinning pool with rayon on the same path — with the recurrence still on rayon it starved
   to 42 ms/token. Decode int8: 7.6 → **12.9 tok/s** (probe), 1-bit **13.7**, f32 3.7.
   Decode matmul 59–76 ms/token ≈ 90–110 GB/s cold weights; DRAM ceiling measured 245 GB/s
