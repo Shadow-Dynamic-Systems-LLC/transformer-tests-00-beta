@@ -73,6 +73,19 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
 
 ## GEMV kernels (`src/bonsai.rs`, `mod neon`)
 
+- **Weight layout (2026-09-09, later)**: `QuantLinear` holds packed codes in the MLX word
+  order (ternary 2 bits/weight, code 0/1/2 = −1/0/+1; binary 1 bit), not bit-planes.
+  `from_planes` still accepts planes (the loader's output) and re-packs them; a `from_codes`
+  taking the raw MLX words would remove that round trip. int8 expands a 16-byte block with
+  nibble `tbl` lookups (ternary 6 ops / 64 weights, binary 10 / 128); the f32 kernel
+  recovers sign/nz words by scalar bit compaction on the integer ports (free next to NEON).
+  Single-thread int8 ternary 17408×5120: 1.58 → 1.10 ms; decode 6.4–6.8 → 7.2 tok/s.
+- **int8 drift metric is order-sensitive**: the codes-layout kernel changed the probe's int8
+  logit error 1.2755e-2 → 1.317e-2 and swapped a near-tie in top-5, although both kernels
+  match an exact integer reference on real layer-0 weights to 1e-7
+  (`examples/bonsai_kernel_check.rs`). Different sdot lane partitions perturb sums at 1e-7,
+  which flips activation rounding through 64 layers. Treat int8 drift as ±5% noisy.
+
 - `row_dot<TERNARY>` (exact f32): per 4 lanes `cmtst`(neg) → `vbsl`(x, −x), `cmtst`(nz) →
   `vand`, `fadd`; 5 ALU ops ternary / 3 binary, 4 accumulators per group, `fmla` by group
   scale. `cmtst` is inline asm — LLVM lowers `vtstq_u32` to `and`+`cmeq` and spills.
@@ -102,6 +115,9 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
+0. **Loader `from_codes`**: pass the ternary MLX words straight through (they *are* the code
+   layout; only the exceptional affine groups need rewriting) and skip plane compaction +
+   re-spreading. Load 2.3 s → likely ~1.5 s; trivial, independent.
 1. **Prefill beyond the matmul**: with matmuls ~3× cheaper per prompt token, GDN conv/recurrence
    (sequential per token), attention and the serial int8 activation prep are the next prefill
    costs; profile `--profile` at seq 40+. N=8 blocks would need a register budget check (N=4
@@ -114,6 +130,7 @@ in probe timing, so omit this flag for throughput studies.
 4. **Generation quality**: sampling (temperature/top-k, see `gemma4_generate.rs`), multi-turn
    chat loop, `<think>` handling; compare 1-bit vs ternary answers on a fixed prompt set.
 
-Generate: `cargo run --release --example bonsai_generate -- PACK [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw]`
+Generate: `cargo run --release --example bonsai_generate -- PACK [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw] [--profile]`
+Kernel exactness on real weights: `cargo run --release --example bonsai_kernel_check -- PACK`
 Bench harness: `cargo run --release --example bonsai_probe -- experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit experiments/bonsai/oracle_f32 --decode 16 [--int8]`
 prints parity for every layer and decode tok/s.
