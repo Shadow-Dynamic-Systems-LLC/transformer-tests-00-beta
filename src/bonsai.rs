@@ -24,7 +24,7 @@ pub mod attention_ctl;
 pub mod pool;
 pub mod repeat_probe;
 
-use ndarray::{Array2, Axis};
+use ndarray::Array2;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -989,6 +989,46 @@ pub struct BonsaiModel {
     pub lm_head: Option<QuantLinear>,
 }
 
+/// Preallocated KV cache for one attention layer: `[len, width]` rows of keys and values,
+/// capacity doubling on append (no per-token reallocation or concatenation).
+#[derive(Default)]
+pub struct KvCache {
+    k: Vec<f32>,
+    v: Vec<f32>,
+    pub len: usize,
+    pub width: usize,
+}
+
+impl KvCache {
+    pub fn append(&mut self, k_new: &Array2<f32>, v_new: &Array2<f32>) {
+        let (n, w) = k_new.dim();
+        assert_eq!(v_new.dim(), (n, w));
+        if self.width == 0 {
+            self.width = w;
+        }
+        assert_eq!(w, self.width);
+        let need = (self.len + n) * w;
+        if self.k.capacity() < need {
+            let cap = need.max(2 * self.k.capacity()).max(256 * w);
+            self.k.reserve(cap - self.k.len());
+            self.v.reserve(cap - self.v.len());
+        }
+        self.k
+            .extend_from_slice(k_new.as_standard_layout().as_slice().unwrap());
+        self.v
+            .extend_from_slice(v_new.as_standard_layout().as_slice().unwrap());
+        self.len += n;
+    }
+
+    pub fn key(&self, j: usize) -> &[f32] {
+        &self.k[j * self.width..(j + 1) * self.width]
+    }
+
+    pub fn value(&self, j: usize) -> &[f32] {
+        &self.v[j * self.width..(j + 1) * self.width]
+    }
+}
+
 /// Per-layer recurrent / cache state for incremental decoding.
 /// Named intermediate activations (first layer only), for parity debugging.
 pub type Trace = Vec<(String, Array2<f32>)>;
@@ -998,7 +1038,7 @@ pub struct BonsaiState {
     /// `[num_v_heads, dk, dv]` (flattened).
     gdn: Vec<Option<(Array2<f32>, Vec<f32>)>>,
     /// Attention: cached post-norm, post-RoPE K and V `[t, n_kv * head_dim]`.
-    kv: Vec<Option<(Array2<f32>, Array2<f32>)>>,
+    kv: Vec<KvCache>,
     pub pos: usize,
 }
 
@@ -1168,7 +1208,7 @@ impl BonsaiModel {
     pub fn new_state(&self) -> BonsaiState {
         BonsaiState {
             gdn: (0..self.layers.len()).map(|_| None).collect(),
-            kv: (0..self.layers.len()).map(|_| None).collect(),
+            kv: (0..self.layers.len()).map(|_| KvCache::default()).collect(),
             pos: 0,
         }
     }
@@ -1456,7 +1496,7 @@ impl BonsaiModel {
         &self,
         a: &AttnLayer,
         x: &Array2<f32>,
-        cache: &mut Option<(Array2<f32>, Array2<f32>)>,
+        cache: &mut KvCache,
         pos_offset: usize,
         layer_index: usize,
     ) -> Array2<f32> {
@@ -1503,19 +1543,21 @@ impl BonsaiModel {
                     .copy_from_slice(&head);
             }
         }
-        let (k, v) = match cache.take() {
-            Some((ck, cv)) => (
-                ndarray::concatenate(Axis(0), &[ck.view(), k_new.view()]).unwrap(),
-                ndarray::concatenate(Axis(0), &[cv.view(), v_new.view()]).unwrap(),
-            ),
-            None => (k_new, v_new),
-        };
-        let kv_len = k.nrows();
+        cache.append(&k_new, &v_new);
+        let (k, v) = (&*cache, &*cache);
+        let kv_len = cache.len;
         let scale = 1.0 / (hd as f32).sqrt();
         let rep = nh / nkv;
         let mut out = Array2::zeros((seq, nh * hd));
         // Declarative-attention visibility mask (empty on the parity path).
         let hidden = attention_ctl::hidden_ranges();
+        let spans_for = |last: usize| -> Vec<(usize, usize)> {
+            if hidden.is_empty() {
+                vec![(0, last + 1)]
+            } else {
+                attention_ctl::visible_spans(&hidden, last)
+            }
+        };
         // One (head, token) step: causal softmax attention over the cache, then the gate.
         let head_token = |h: usize, t: usize, scores: &mut Vec<f32>, o: &mut [f32]| {
             let kh = h / rep;
@@ -1524,17 +1566,21 @@ impl BonsaiModel {
             let q_row = q.row(t);
             let qv = &q_row.as_slice().unwrap()[h * hd..(h + 1) * hd];
             let mut max = f32::NEG_INFINITY;
-            for (j, score) in scores.iter_mut().enumerate().take(last + 1) {
-                if !hidden.is_empty() && attention_ctl::is_hidden(&hidden, j) {
-                    *score = f32::NEG_INFINITY;
-                    continue;
-                }
-                let k_row = k.row(j);
-                let kv = &k_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
-                let s = qv.iter().zip(kv).map(|(a, b)| a * b).sum::<f32>() * scale;
-                *score = s;
-                max = max.max(s);
+            let mut attended = 0;
+            if !hidden.is_empty() {
+                scores[..=last].fill(f32::NEG_INFINITY);
             }
+            // Hidden blocks are never read: iterate the visible spans only.
+            for &(a, b) in &spans_for(last) {
+                attended += b - a;
+                for (j, score) in scores[a..b].iter_mut().enumerate() {
+                    let kv = &k.key(a + j)[kh * hd..(kh + 1) * hd];
+                    let s = qv.iter().zip(kv).map(|(x, y)| x * y).sum::<f32>() * scale;
+                    *score = s;
+                    max = max.max(s);
+                }
+            }
+            attention_ctl::count(attended, last + 1 - attended);
             // Only causally valid raw scores: masked/future slots would create false repeats.
             repeat_probe::observe(layer_index, h, qpos, &scores[..=last]);
             let mut denom = 0f32;
@@ -1546,8 +1592,7 @@ impl BonsaiModel {
             let g_row = gate.row(t);
             for (j, &score) in scores.iter().enumerate().take(last + 1) {
                 let w = score / denom;
-                let v_row = v.row(j);
-                let vv = &v_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
+                let vv = &v.value(j)[kh * hd..(kh + 1) * hd];
                 for d in 0..hd {
                     o[d] += w * vv[d];
                 }
@@ -1586,7 +1631,6 @@ impl BonsaiModel {
                 }
             });
         }
-        *cache = Some((k, v));
         drop(attention_timer);
         a.o_proj.matmul(&out)
     }

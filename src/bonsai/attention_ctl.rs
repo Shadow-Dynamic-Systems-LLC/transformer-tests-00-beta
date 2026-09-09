@@ -12,6 +12,7 @@
 //! Nothing here runs unless started; the parity path is unchanged.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::RwLock;
 
 #[derive(Debug, Clone)]
@@ -82,18 +83,73 @@ pub(super) fn observe_mass(
 }
 
 static HIDDEN: RwLock<Vec<(usize, usize)>> = RwLock::new(Vec::new());
+/// KV block size for mask rounding; 0 = token granularity.
+static BLOCK: AtomicUsize = AtomicUsize::new(0);
+static ATTENDED: AtomicU64 = AtomicU64::new(0);
+static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
 /// Hide key positions in these half-open ranges from all attention layers (empty = none).
 pub fn set_hidden(ranges: Vec<(usize, usize)>) {
     *HIDDEN.write().unwrap() = ranges;
 }
 
-pub(super) fn hidden_ranges() -> Vec<(usize, usize)> {
-    HIDDEN.read().unwrap().clone()
+/// Round masks to whole KV blocks of `size` tokens (0 = exact). Kept spans are rounded
+/// outward as in the paper, i.e. a hidden range shrinks to the blocks it fully covers.
+pub fn set_block_size(size: usize) {
+    BLOCK.store(size, Ordering::Relaxed);
 }
 
-#[inline]
-pub(super) fn is_hidden(ranges: &[(usize, usize)], j: usize) -> bool {
+pub(super) fn hidden_ranges() -> Vec<(usize, usize)> {
+    let bs = BLOCK.load(Ordering::Relaxed);
+    let ranges = HIDDEN.read().unwrap();
+    if bs == 0 {
+        return ranges.clone();
+    }
+    ranges
+        .iter()
+        .map(|&(a, b)| (a.div_ceil(bs) * bs, b / bs * bs))
+        .filter(|(a, b)| a < b)
+        .collect()
+}
+
+/// Visible key spans within `0..=last`: the complement of `hidden`, in order.
+pub(super) fn visible_spans(hidden: &[(usize, usize)], last: usize) -> Vec<(usize, usize)> {
+    let mut spans = Vec::with_capacity(hidden.len() + 1);
+    let mut cur = 0;
+    let mut sorted: Vec<(usize, usize)> = hidden
+        .iter()
+        .copied()
+        .filter(|&(a, b)| a < b && a <= last)
+        .collect();
+    sorted.sort_unstable();
+    for (a, b) in sorted {
+        if a > cur {
+            spans.push((cur, a.min(last + 1)));
+        }
+        cur = cur.max(b);
+    }
+    if cur <= last {
+        spans.push((cur, last + 1));
+    }
+    spans
+}
+
+/// Count keys read / skipped by one (head, query) step.
+pub(super) fn count(attended: usize, skipped: usize) {
+    ATTENDED.fetch_add(attended as u64, Ordering::Relaxed);
+    SKIPPED.fetch_add(skipped as u64, Ordering::Relaxed);
+}
+
+/// `(attended, skipped)` key counts since the last call (summed over layers and heads).
+pub fn take_stats() -> (u64, u64) {
+    (
+        ATTENDED.swap(0, Ordering::Relaxed),
+        SKIPPED.swap(0, Ordering::Relaxed),
+    )
+}
+
+#[cfg(test)]
+fn is_hidden(ranges: &[(usize, usize)], j: usize) -> bool {
     ranges.iter().any(|&(a, b)| j >= a && j < b)
 }
 
@@ -193,5 +249,22 @@ mod tests {
         assert_eq!(hidden_for(&Mode::Local, &chunks), chunks);
         assert!(hidden_for(&Mode::Global, &chunks).is_empty());
         assert!(is_hidden(&[(0, 10)], 9) && !is_hidden(&[(0, 10)], 10));
+    }
+
+    #[test]
+    fn visible_spans_and_block_rounding() {
+        assert_eq!(visible_spans(&[], 5), vec![(0, 6)]);
+        assert_eq!(visible_spans(&[(2, 4)], 5), vec![(0, 2), (4, 6)]);
+        assert_eq!(
+            visible_spans(&[(0, 3), (3, 6)], 5),
+            Vec::<(usize, usize)>::new()
+        );
+        assert_eq!(visible_spans(&[(4, 100)], 5), vec![(0, 4)]);
+        set_block_size(16);
+        set_hidden(vec![(5, 40), (48, 50)]);
+        assert_eq!(hidden_ranges(), vec![(16, 32)]);
+        set_block_size(0);
+        assert_eq!(hidden_ranges(), vec![(5, 40), (48, 50)]);
+        set_hidden(Vec::new());
     }
 }

@@ -108,6 +108,11 @@ Attention (arXiv 2609.02737; Qwen-3.6-27B is Bonsai's base). All idle on the par
   the mode from any tag in the prompt and follows tags in the output; `--hide` is a fixed mask.
   The DA prompt format itself (tool-call transcript, "Magic Chunk N") is not built in yet —
   it is in the paper's Appendix F.
+- KV cache is preallocated per attention layer (`KvCache`, capacity doubling, no per-token
+  concatenate). Hidden ranges are skipped as whole spans (their keys are never read);
+  `set_block_size(N)` / `--block N` rounds masks to KV blocks the paper's way (kept spans
+  outward). `take_stats()` / the generate summary report attended vs skipped keys — the
+  paper's headline metric — for prefill and decode separately.
 - Proposed first experiment: same prompt vanilla (`--mass-out`) and under the declared mask
   (`--da`); compare per-chunk mass with the declared focus set. Disagreements are the
   sidecar's training signal, weighted by task correctness.

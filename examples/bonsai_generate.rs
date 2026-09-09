@@ -2,7 +2,7 @@
 //!
 //!   cargo run --release --example bonsai_generate -- PACK_DIR [--prompt TEXT] [--max-tokens N]
 //!       [--int8] [--think] [--raw] [--profile]
-//!       [--chunks a,b,c,...] [--mass-out FILE] [--da] [--hide a-b,...]
+//!       [--chunks a,b,c,...] [--mass-out FILE] [--da] [--hide a-b,...] [--block N]
 //!
 //! Declarative-attention surfaces: `--chunks` gives context chunk boundaries as token
 //! positions (chunk i = [p_i, p_{i+1})); `--mass-out` writes per-step, per-layer,
@@ -66,6 +66,10 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             "--raw" => raw = true,
             "--profile" => profile = true,
             "--da" => da = true,
+            "--block" => {
+                attention_ctl::set_block_size(args[i + 1].parse()?);
+                i += 1;
+            }
             "--chunks" => {
                 let b: Vec<usize> = args[i + 1]
                     .split(',')
@@ -151,6 +155,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if mass_out.is_some() {
         attention_ctl::start_mass(chunks.clone());
     }
+    let (prefill_attended, prefill_skipped) = attention_ctl::take_stats();
     // A tag already in the prompt seeds the state, so a run can start under a declared mask.
     let mut mode = Mode::Global;
     if da {
@@ -188,6 +193,11 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if profile {
         report("decode", generated.len(), finish_profile(), dt as f64);
     }
+    let (attended, skipped) = attention_ctl::take_stats();
+    eprintln!(
+        "attended keys: prefill {prefill_attended} (skipped {prefill_skipped}), decode {attended} (skipped {skipped}, {:.1}%)",
+        100.0 * skipped as f64 / (attended + skipped).max(1) as f64
+    );
     if let Some(path) = mass_out {
         let r = attention_ctl::finish_mass();
         let mut f = std::io::BufWriter::new(fs::File::create(&path)?);
