@@ -21,6 +21,8 @@ use std::fs;
 use std::path::Path;
 
 pub mod attention_ctl;
+#[cfg(target_os = "macos")]
+pub mod metal_gemv;
 pub mod pool;
 pub mod repeat_probe;
 
@@ -486,6 +488,20 @@ impl QuantLinear {
 
     fn groups(&self) -> usize {
         self.cols / self.group
+    }
+
+    /// Packed codes (see the struct docs), `rows * bytes_per_row`.
+    pub fn codes(&self) -> &[u8] {
+        &self.codes
+    }
+
+    /// Per-group scales, `[rows * groups]`.
+    pub fn scales(&self) -> &[f32] {
+        &self.scales
+    }
+
+    pub fn is_ternary(&self) -> bool {
+        self.ternary
     }
 
     /// Dequantised row `r` (used for the embedding table).

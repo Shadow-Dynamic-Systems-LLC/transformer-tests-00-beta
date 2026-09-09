@@ -83,7 +83,9 @@ attention and norms also move to GPU — at which point it is C.
 
 A is done: fork built (3 min once the Metal toolchain was present), 1-bit runs on Metal at
 51.7 tok/s, and our engine matches the fork's f32 reference on the 1-bit pack to ~1e-5 with
-identical top-5 — see BONSAI_HANDOFF.md for the recipe and evidence file. Next: M1.
+identical top-5 — see BONSAI_HANDOFF.md for the recipe and evidence file.
+M1 is done the same day: `src/bonsai/metal_gemv.rs`, parity ~2e-7 on layer-0 projections of
+both packs, 169–194 GB/s steady state (ternary). Next: M2 (whole-token command buffer).
 
 ## Open questions (resolved ones struck)
 

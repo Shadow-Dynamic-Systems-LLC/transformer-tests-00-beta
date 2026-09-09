@@ -118,6 +118,25 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
   scaling/rounding for exceptional affine groups. Do not remove that fallback.
 - Repo is not rustfmt-clean: use `rustfmt <file>`, never bare `cargo fmt`.
 
+## Metal path: M1 done (`src/bonsai/metal_gemv.rs`, 2026-09-09)
+
+- `metal` crate 0.33 (macOS-only dependency); kernels compiled from an embedded MSL string
+  at `MetalCtx::new()`. `MetalCtx::upload(&QuantLinear)` copies codes+scales into shared
+  buffers; `matvec(&w, x, n, reps)` runs up to 4 tokens synchronously.
+- Kernel: one simdgroup per 4 rows, lanes stride 16-byte code blocks, codes expanded in
+  registers (`uint4` shift/mask → `float4`), `float4` dots against f32 activations shared by
+  the 4 rows, per-lane `scale·blockdot`, `simd_sum`. Template-instantiated per token count.
+- Parity vs the CPU f32 path on real layer-0 weights: **~2e-7** on both packs
+  (`cargo run --release --example bonsai_metal_check -- PACK`). Steady-state
+  **169–194 GB/s** (ternary), ~100 (1-bit); DRAM ceiling 264. **GPU clocks ramp over tens of
+  ms** — the first shape measured is 2–3× slow; warm up before timing.
+- Per-call sync (commit + wait) is ~200 µs: **M2 must submit a whole token per command
+  buffer.** Needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` when
+  `xcode-select` points at CommandLineTools (Metal compiler); the `metal` crate pulls
+  `block 0.1.6`, which rustc flags as future-incompatible.
+- Not done: fp16 activations (MLX uses them; halves x traffic), 1-bit kernel tuning, any
+  non-matvec kernel.
+
 ## Portability (untested)
 
 All NEON kernels are `cfg(target_arch = "aarch64")` with a scalar fallback
