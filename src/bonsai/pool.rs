@@ -15,14 +15,21 @@ use std::thread;
 
 type Job = dyn Fn(usize, usize) + Sync + 'static;
 
+/// One value per 128-byte line so spinners, claimers and finishers never share a line.
+#[repr(align(128))]
+struct Line<T>(T);
+
 struct Shared {
-    /// `epoch << 44 | rows << 22 | next_row` (see `pack`).
-    state: AtomicU64,
+    /// Bumped once per run by the caller; workers spin on this read-mostly line.
+    epoch: Line<AtomicU64>,
+    /// `epoch << 44 | rows << 22 | next_row` (see `pack`); only claimers touch it.
+    state: Line<AtomicU64>,
+    /// Rows finished; each worker adds once per run when it runs out of chunks.
+    done: Line<AtomicUsize>,
     /// Job description for the current epoch; written before the epoch is published and
     /// stable until every row is counted (pointer to a fat `*const Job`).
     job: AtomicUsize,
     chunk: AtomicUsize,
-    done: AtomicUsize,
     /// Set when a job closure panicked on a worker; the caller re-raises it.
     poisoned: AtomicBool,
     parked: Vec<AtomicBool>,
@@ -48,10 +55,11 @@ fn unpack(s: u64) -> (u64, usize, usize) {
 impl Pool {
     fn new(n_workers: usize) -> Self {
         let shared = Arc::new(Shared {
-            state: AtomicU64::new(0),
+            epoch: Line(AtomicU64::new(0)),
+            state: Line(AtomicU64::new(0)),
+            done: Line(AtomicUsize::new(0)),
             job: AtomicUsize::new(0),
             chunk: AtomicUsize::new(1),
-            done: AtomicUsize::new(0),
             poisoned: AtomicBool::new(false),
             parked: (0..n_workers).map(|_| AtomicBool::new(false)).collect(),
         });
@@ -86,17 +94,18 @@ impl Pool {
         let job_ptr = Box::into_raw(boxed) as usize;
         sh.job.store(job_ptr, Ordering::Relaxed);
         sh.chunk.store(chunk.max(1), Ordering::Relaxed);
-        sh.done.store(0, Ordering::Relaxed);
+        sh.done.0.store(0, Ordering::Relaxed);
         sh.poisoned.store(false, Ordering::Relaxed);
-        let epoch = (unpack(sh.state.load(Ordering::Relaxed)).0 + 1) & ((1 << 20) - 1);
-        sh.state.store(pack(epoch, rows, 0), Ordering::SeqCst);
+        let epoch = (sh.epoch.0.load(Ordering::Relaxed) + 1) & ((1 << 20) - 1);
+        sh.state.0.store(pack(epoch, rows, 0), Ordering::SeqCst);
+        sh.epoch.0.store(epoch, Ordering::SeqCst);
         for (i, t) in self.threads.iter().enumerate() {
             if sh.parked[i].load(Ordering::SeqCst) {
                 t.unpark();
             }
         }
         work(sh, epoch);
-        while sh.done.load(Ordering::Acquire) < rows {
+        while sh.done.0.load(Ordering::Acquire) < rows {
             std::hint::spin_loop();
         }
         // SAFETY: no worker dereferences `job` once all rows are done (see above).
@@ -107,18 +116,21 @@ impl Pool {
     }
 }
 
-/// Claim and process chunks of the job at `epoch` until none are left.
+/// Claim and process chunks of the job at `epoch` until none are left, then count the
+/// rows processed with one atomic add.
 fn work(sh: &Shared, epoch: u64) {
+    let mut finished = 0usize;
     loop {
-        let s = sh.state.load(Ordering::Acquire);
+        let s = sh.state.0.load(Ordering::Acquire);
         let (e, rows, next) = unpack(s);
         if e != epoch || next >= rows {
-            return;
+            break;
         }
         let chunk = sh.chunk.load(Ordering::Relaxed);
         let end = (next + chunk).min(rows);
         if sh
             .state
+            .0
             .compare_exchange_weak(
                 s,
                 pack(epoch, rows, end),
@@ -136,7 +148,10 @@ fn work(sh: &Shared, epoch: u64) {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(next, end))).is_err() {
             sh.poisoned.store(true, Ordering::Release);
         }
-        sh.done.fetch_add(end - next, Ordering::Release);
+        finished += end - next;
+    }
+    if finished > 0 {
+        sh.done.0.fetch_add(finished, Ordering::Release);
     }
 }
 
@@ -144,7 +159,7 @@ fn worker(sh: Arc<Shared>, i: usize) {
     let mut seen = 0u64;
     let mut idle = 0u32;
     loop {
-        let epoch = unpack(sh.state.load(Ordering::Acquire)).0;
+        let epoch = sh.epoch.0.load(Ordering::Acquire);
         if epoch != seen {
             seen = epoch;
             idle = 0;
@@ -157,7 +172,7 @@ fn worker(sh: Arc<Shared>, i: usize) {
             continue;
         }
         sh.parked[i].store(true, Ordering::SeqCst);
-        if unpack(sh.state.load(Ordering::SeqCst)).0 == seen {
+        if sh.epoch.0.load(Ordering::SeqCst) == seen {
             thread::park();
         }
         sh.parked[i].store(false, Ordering::SeqCst);
@@ -165,14 +180,21 @@ fn worker(sh: Arc<Shared>, i: usize) {
     }
 }
 
-/// Process-wide pool with one worker per logical CPU minus the caller.
+/// Process-wide pool: `BONSAI_THREADS` total threads including the caller (default: one
+/// per logical CPU), so `BONSAI_THREADS=1` runs everything on the calling thread.
 pub fn global() -> &'static Pool {
     static POOL: OnceLock<Pool> = OnceLock::new();
     POOL.get_or_init(|| {
-        let n = thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
-        Pool::new(n.saturating_sub(1))
+        let n = std::env::var("BONSAI_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .unwrap_or_else(|| {
+                thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(1)
+            });
+        Pool::new(n - 1)
     })
 }
 

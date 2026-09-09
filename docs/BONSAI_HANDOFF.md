@@ -16,8 +16,8 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.6 s** (2.1 s before the code
   pass-through), binary **1.3–1.7 s**
   with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
-- Current decode (2026-09-09, end of day): **int8 ~18.5 tok/s ternary (17–19 across runs),
-  f32 4.2**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. Day started
+- Current decode (2026-09-09, end of day): **int8 ~19 tok/s ternary (17.6–19 across runs),
+  f32 4.1**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. Day started
   at 1.0 tok/s. History below is in order of landing.
 - `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
   tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
@@ -45,6 +45,18 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
   the square-shape bench: prefetcher restarts). Attention heads and the int8 activation
   prep also run on the pool; attention stays serial while `repeat_probe` is collecting
   (its collector is thread-local).
+- Pool dispatch cost (`bonsai_gemv_bench --pool`, 80 chunks, empty job): 19.8 µs when
+  epoch/claims/done shared one cache line (18 spinners bounced it on every CAS) → 7.3 µs
+  with each on its own 128-byte line and per-worker batched `done` adds. Decode does ~500
+  runs/token, so this was ~6 ms/token. `BONSAI_THREADS=N` sizes the pool (1 = caller only,
+  the right way to A/B kernels; `RAYON_NUM_THREADS` no longer affects decode).
+- int8 ternary via I8MM `usdot` (`row_dot_usdot`, auto when `i8mm` is detected,
+  `BONSAI_NO_USDOT=1` to compare): codes consumed almost as packed — one `and` per 2-bit
+  field, four scaled accumulators shifted back at group end, Σx subtracted. 8 ops/64
+  weights vs 10 for the tbl path. Bench +10% all-core, decode unchanged (not ALU-bound
+  there); kept as the default since it is never slower. Single-thread both kernels sit at
+  ~1.1 ms per 89M weights ≈ 2.5 NEON ops/cycle — something other than op count limits one
+  core (dot-unit throughput or frontend), not yet identified.
 - GDN recurrence: heads in parallel on the pool, decay fused into the kv_mem pass (2 passes
   over S instead of 3). Prefill 8.4 → 1.35 ms/token, decode 9.2 → 2.2. Numerics identical.
 - Small-projection serial cutoff (`rows_par`, ≤1M weights): within run-to-run noise

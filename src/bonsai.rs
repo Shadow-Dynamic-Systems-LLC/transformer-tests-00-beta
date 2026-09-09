@@ -597,8 +597,8 @@ impl QuantLinear {
         let mut x8 = vec![0i8; seq * cols];
         let mut xsc = vec![0f32; seq * groups];
         let (x8_ptr, xsc_ptr) = (x8.as_mut_ptr() as usize, xsc.as_mut_ptr() as usize);
-        // One job per (token, group) block of 8 groups; ~3 ms/token serial otherwise.
-        pool::global().run(seq * groups, 8, &|j0, j1| {
+        // One job per (token, group) block of 8 groups.
+        let prep = |j0: usize, j1: usize| {
             for j in j0..j1 {
                 let (s, g) = (j / groups, j % groups);
                 let src = &xs[s * cols + g * group..s * cols + (g + 1) * group];
@@ -623,7 +623,14 @@ impl QuantLinear {
                     }
                 }
             }
-        });
+        };
+        // Serial when the whole prep is smaller than a pool dispatch is worth
+        // (a decode row of 5120 floats takes ~5 µs).
+        if seq * cols >= 1 << 16 {
+            pool::global().run(seq * groups, 8, &prep);
+        } else {
+            prep(0, seq * groups);
+        }
         drop(prep_timer);
         let bpr = self.bytes_per_row;
         self.rows_par(seq, |r, out| {

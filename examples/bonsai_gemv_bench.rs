@@ -1,6 +1,6 @@
 //! Micro-benchmark for `QuantLinear::matmul` on synthetic bit-planes at Bonsai shapes.
 //!
-//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--membw] [--full-shapes]
+//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--membw] [--pool] [--full-shapes]
 //!
 //! Prints ms per call and effective weight bandwidth (planes + scales) so decode
 //! `--full-shapes` projects one decode step using every projection's multiplicity.
@@ -10,6 +10,26 @@ use std::time::Instant;
 
 use ndarray::Array2;
 use sds_quantization::bonsai::QuantLinear;
+
+/// Pool dispatch cost: µs per `run` for a trivial job over 80 chunks (`--pool`).
+fn pool_overhead() {
+    let pool = sds_quantization::bonsai::pool::global();
+    let sink = std::sync::atomic::AtomicUsize::new(0);
+    for rows in [80usize, 5120] {
+        pool.run(rows, 1, &|_, _| {});
+        let n = 2000;
+        let t0 = Instant::now();
+        for _ in 0..n {
+            pool.run(rows, 64, &|r0, r1| {
+                sink.fetch_add(r1 - r0, std::sync::atomic::Ordering::Relaxed);
+            });
+        }
+        println!(
+            "pool: rows={rows} chunk=64: {:.1} us per run",
+            t0.elapsed().as_secs_f64() * 1e6 / n as f64
+        );
+    }
+}
 
 /// DRAM streaming ceiling: all threads sum a 4 GB buffer in 1 MB jobs (`--membw`).
 fn membw() {
@@ -56,6 +76,9 @@ fn main() {
     }
     if args.iter().any(|a| a == "--membw") {
         return membw();
+    }
+    if args.iter().any(|a| a == "--pool") {
+        return pool_overhead();
     }
     let seq: usize = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
     assert!(seq > 0, "seq must be positive");
