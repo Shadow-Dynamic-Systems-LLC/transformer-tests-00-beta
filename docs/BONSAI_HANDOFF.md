@@ -19,6 +19,20 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Current decode (2026-09-09, end of day): **int8 ~19 tok/s ternary (17.6–19 across runs),
   f32 4.1**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. Day started
   at 1.0 tok/s. History below is in order of landing.
+- **1-bit pack verified against PrismML's MLX fork (2026-09-09)**: fork built into
+  `experiments/bonsai/.venv-prism` (recipe below), 1-bit generates on Metal at **51.7 tok/s**;
+  its f32 per-layer dump (`experiments/bonsai/oracle_1bit_f32`, same 5 tokens) vs our engine:
+  embedding bit-exact, all 64 layers ~1e-5, logits 8.6e-6, identical top-5
+  (`experiments/08_bonsai_weight_study/results/probe_1bit_f32.txt`). Our int8 mode: logits
+  1.2e-2, 4/5 top-5. Two unrelated implementations of the 1-bit format agree to rounding.
+- Fork build recipe: `git clone -b prism https://github.com/PrismML-Eng/mlx.git mlx-prism`,
+  `uv venv .venv-prism --python 3.12`, `uv pip install setuptools wheel cmake nanobind`, then
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer uv pip install -e mlx-prism/
+  --no-build-isolation` (3 min). Needs Xcode.app's Metal compiler: `xcode-select` here points
+  at CommandLineTools (hence `DEVELOPER_DIR`), and Xcode 26 needs
+  `xcodebuild -downloadComponent MetalToolchain` once (no sudo). The fork is mlx 0.31.2-dev, so
+  pin **mlx-lm 0.31.1** (`--no-deps`, then deps); 0.31.3 needs `mx.new_thread_local_stream`.
+  Both dirs are under the gitignored `experiments/bonsai/`.
 - `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
   tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
   answers** (1-bit is otherwise unrunnable: mlx-lm rejects it). int8: prefill ~17 tok/s,

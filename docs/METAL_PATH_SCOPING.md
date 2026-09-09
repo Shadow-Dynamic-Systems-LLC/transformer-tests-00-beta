@@ -79,11 +79,17 @@ attention and norms also move to GPU — at which point it is C.
    already has the verify op), and DA-style KV skipping for the 16 attention layers at long
    context.
 
-## Open questions
+## Status (same day)
 
-- Fork build time/toolchain on this Mac (Xcode, cmake) and whether Bonsai-demo's `setup.sh`
-  is acceptable in this repo's venv, or a manual `pip install` from the `prism` branch.
-- The fork's 1-bit pack semantics (scale = 2 s_g, bias = −s_g) match our loader's derivation;
-  verify on the exceptional embedding row before trusting parity.
+A is done: fork built (3 min once the Metal toolchain was present), 1-bit runs on Metal at
+51.7 tok/s, and our engine matches the fork's f32 reference on the 1-bit pack to ~1e-5 with
+identical top-5 — see BONSAI_HANDOFF.md for the recipe and evidence file. Next: M1.
+
+## Open questions (resolved ones struck)
+
+- ~~Fork build toolchain~~ manual editable install works; needs `DEVELOPER_DIR` → Xcode.app
+  and the Metal Toolchain component; pin mlx-lm 0.31.1.
+- ~~1-bit pack semantics~~ embedding is bit-exact against the fork, so the exceptional row
+  and the `scale = 2 s_g, bias = −s_g` derivation are confirmed.
 - GPU-side per-chunk attention mass needs a custom SDPA or a probe layer; MLX's fused SDPA
   does not expose scores. Cheap alternative: run the mass extraction on our CPU engine only.
