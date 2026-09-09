@@ -15,6 +15,19 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
   "Rust engine parity").
 - Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.7–2.1 s**, binary **1.3–1.7 s**
   with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
+- `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
+  tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
+  answers** (1-bit is otherwise unrunnable: mlx-lm rejects it). int8: prefill ~17 tok/s,
+  decode ~6.5 tok/s (ternary) / ~6.8 (1-bit); f32: prefill ~6 tok/s, decode ~3.9 / ~4.3.
+- Prefill kernels (2026-09-09, after Codex's loader): `row_dot<TERNARY, N>` / `row_dot_i8<TERNARY, N>`
+  take blocks of `N ≤ 4` tokens; weight masks / `t` are expanded once per word and shared.
+  int8 microbench per token on 17408×5120: 0.45 ms (N=1) → 0.15 (seq 4) → 0.11 (seq 16);
+  f32 only 0.78 → 0.57 (ALU-bound, the shared part is small). 40-token prompt prefill:
+  int8 ~20 tok/s. Decode is the N=1 instantiation; single-thread timings unchanged.
+  Multi-thread numbers on this machine swing ±15% when other agents' runs share cores
+  (load avg ~9 during the last measurements) — use `RAYON_NUM_THREADS=1` for kernel A/B.
+- Small-projection serial cutoff (`rows_par`, ≤1M weights): within run-to-run noise
+  (6.77 / 6.15 vs 6.42 tok/s), kept for the reasoning, no measured gain claimed.
 - Latest 3×32-step, 4-warmup controls: median **3.118 tok/s** f32, **6.419 tok/s** int8.
   Profiled int8 median **7.278 tok/s**; between-run variability prevents a matched speedup claim.
   Historical measurements: 3.9 / 6.8 tok/s CPU, **32.9 tok/s** mlx-lm Metal (not rerun).
@@ -89,18 +102,18 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
-1. **Small-projection scheduling**: profiling is now implemented (`--profile`, decode only).
-   Int8 matmul calls consume ~90% at short context, recurrence ~6%, activation preparation
-   ~1.5% (nested within matmul). The 48×5120 control projections take 90 µs with 18 workers
-   vs 14 µs with one, 96 calls/step. Try a serial cutoff and verify actual engine throughput.
+1. **Prefill beyond the matmul**: with matmuls ~3× cheaper per prompt token, GDN conv/recurrence
+   (sequential per token), attention and the serial int8 activation prep are the next prefill
+   costs; profile `--profile` at seq 40+. N=8 blocks would need a register budget check (N=4
+   f32 already spills 12 pairs).
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
-   Study this gap and larger contexts; it is not all non-matmul overhead. Loader work is done;
-   cold-storage load latency remains unmeasured.
+   Study this gap and larger contexts. Cold-storage load latency remains unmeasured.
 3. **int8 accuracy knobs** if 1e-2 drift is too much: per-64 activation groups (2 extra ops
    per 64 lanes), or keep down_proj (17408-wide, heavy-tailed) on the f32 path.
-4. Tokenizer + chat template in a `bonsai_generate` example (tokenizer.json is in each pack;
-   `tokenizers` crate already a dependency), then the 1-bit pack plausibility run.
+4. **Generation quality**: sampling (temperature/top-k, see `gemma4_generate.rs`), multi-turn
+   chat loop, `<think>` handling; compare 1-bit vs ternary answers on a fixed prompt set.
 
+Generate: `cargo run --release --example bonsai_generate -- PACK [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw]`
 Bench harness: `cargo run --release --example bonsai_probe -- experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit experiments/bonsai/oracle_f32 --decode 16 [--int8]`
 prints parity for every layer and decode tok/s.

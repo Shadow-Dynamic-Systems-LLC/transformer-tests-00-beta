@@ -237,9 +237,9 @@ impl QuantLinear {
         let group = cfg.group_size;
         if !matches!(cfg.bits, 1 | 2)
             || group == 0
-            || group % 64 != 0
+            || !group.is_multiple_of(64)
             || cols == 0
-            || cols % group != 0
+            || !cols.is_multiple_of(group)
             || rows == 0
         {
             return Err(invalid(
@@ -434,21 +434,25 @@ impl QuantLinear {
         // -x up front: the kernel then picks x / -x per lane with one select.
         let xneg: Vec<f32> = xs.iter().map(|v| -v).collect();
         let xneg = xneg.as_slice();
-        self.rows_par(seq, |r, s| {
-            let span = s * self.cols..(s + 1) * self.cols;
-            self.row_dot(r, &xs[span.clone()], &xneg[span])
-        })
+        self.rows_par(seq, |r, out| self.row_dot(r, xs, xneg, out))
     }
 
-    /// Evaluate `f(r, s)` for every (row, seq) cell in parallel and assemble `[seq, rows]`.
-    fn rows_par(&self, seq: usize, f: impl Fn(usize, usize) -> f32 + Sync) -> Array2<f32> {
+    /// Run `f(r, out)` for every row (`out` = that row's `seq` outputs) in parallel and
+    /// assemble `[seq, rows]`.
+    fn rows_par(&self, seq: usize, f: impl Fn(usize, &mut [f32]) + Sync) -> Array2<f32> {
         // Row-major [rows, seq] so rayon can split rows dynamically (P/E cores differ
         // ~3x in NEON throughput; static chunks would wait on the slowest core).
-        let ys: Vec<f32> = (0..self.rows * seq)
-            .into_par_iter()
-            .with_min_len(4 * seq)
-            .map(|i| f(i / seq, i % seq))
-            .collect();
+        let mut ys = vec![0f32; self.rows * seq];
+        // Rayon dispatch costs ~70 µs/call on 18 workers; below ~1M weights (the 48-row
+        // GDN control projections, 96 calls/step) a single thread is faster.
+        if self.rows * self.cols <= 1 << 20 {
+            ys.chunks_mut(seq).enumerate().for_each(|(r, o)| f(r, o));
+        } else {
+            ys.par_chunks_mut(seq)
+                .enumerate()
+                .with_min_len(4)
+                .for_each(|(r, o)| f(r, o));
+        }
         let out = if seq == 1 {
             ys
         } else {
@@ -486,24 +490,28 @@ impl QuantLinear {
         }
         drop(prep_timer);
         let wpr = self.words_per_row;
-        self.rows_par(seq, |r, s| {
+        self.rows_par(seq, |r, out| {
             let sign = &self.sign[r * wpr..(r + 1) * wpr];
             let nz = self.nonzero.as_ref().map(|nz| &nz[r * wpr..(r + 1) * wpr]);
             let scales = &self.scales[r * groups..(r + 1) * groups];
-            let x8 = &x8[s * cols..(s + 1) * cols];
-            let xsc = &xsc[s * groups..(s + 1) * groups];
+            let wpg = group / 64;
             // SAFETY: dotprod checked by the caller; slice lengths consistent by construction.
-            unsafe {
-                match nz {
-                    Some(nz) => neon::row_dot_i8::<true>(sign, nz, scales, x8, xsc, group / 64),
-                    None => neon::row_dot_i8::<false>(sign, sign, scales, x8, xsc, group / 64),
+            let mut s0 = 0;
+            while s0 < out.len() {
+                let n = (out.len() - s0).min(4);
+                let x8 = &x8[s0 * cols..(s0 + n) * cols];
+                let xsc = &xsc[s0 * groups..(s0 + n) * groups];
+                let o = &mut out[s0..s0 + n];
+                unsafe {
+                    block_dispatch!(row_dot_i8, nz, n, sign, scales, x8, xsc, wpg, cols, groups, o);
                 }
+                s0 += n;
             }
         })
     }
 
-    /// `Σ_c W[r, c] x[c]`; `xneg` must equal `-x`.
-    fn row_dot(&self, r: usize, x: &[f32], xneg: &[f32]) -> f32 {
+    /// `out[s] = Σ_c W[r, c] x[s, c]` for every token `s`; `xneg` must equal `-x`.
+    fn row_dot(&self, r: usize, x: &[f32], xneg: &[f32], out: &mut [f32]) {
         let groups = self.groups();
         let w0 = r * self.words_per_row;
         let sign = &self.sign[w0..w0 + self.words_per_row];
@@ -513,21 +521,50 @@ impl QuantLinear {
             .map(|nz| &nz[w0..w0 + self.words_per_row]);
         let scales = &self.scales[r * groups..(r + 1) * groups];
         let wpg = self.group / 64;
+        let cols = self.cols;
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON is baseline on aarch64; slice lengths are consistent by construction.
-        unsafe {
-            match nz {
-                Some(nz) => neon::row_dot::<true>(sign, nz, scales, x, xneg, wpg),
-                None => neon::row_dot::<false>(sign, sign, scales, x, xneg, wpg),
+        {
+            let mut s0 = 0;
+            while s0 < out.len() {
+                let n = (out.len() - s0).min(4);
+                let xs = &x[s0 * cols..(s0 + n) * cols];
+                let xn = &xneg[s0 * cols..(s0 + n) * cols];
+                let o = &mut out[s0..s0 + n];
+                // SAFETY: NEON is baseline on aarch64; slice lengths consistent by construction.
+                unsafe {
+                    block_dispatch!(row_dot, nz, n, sign, scales, xs, xn, wpg, cols, o);
+                }
+                s0 += n;
             }
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
             let _ = xneg;
-            row_dot_scalar(sign, nz, scales, x, wpg)
+            for (s, o) in out.iter_mut().enumerate() {
+                *o = row_dot_scalar(sign, nz, scales, &x[s * cols..(s + 1) * cols], wpg);
+            }
         }
     }
 }
+
+/// Call `neon::$k::<TERNARY, N>(sign, nz_or_sign, ...)` for the runtime block size `n ∈ 1..=4`.
+#[cfg(target_arch = "aarch64")]
+macro_rules! block_dispatch {
+    ($k:ident, $nz:expr, $n:expr, $sign:expr, $($a:expr),*) => {
+        match ($nz, $n) {
+            (Some(nz), 1) => neon::$k::<true, 1>($sign, nz, $($a),*),
+            (Some(nz), 2) => neon::$k::<true, 2>($sign, nz, $($a),*),
+            (Some(nz), 3) => neon::$k::<true, 3>($sign, nz, $($a),*),
+            (Some(nz), _) => neon::$k::<true, 4>($sign, nz, $($a),*),
+            (None, 1) => neon::$k::<false, 1>($sign, $sign, $($a),*),
+            (None, 2) => neon::$k::<false, 2>($sign, $sign, $($a),*),
+            (None, 3) => neon::$k::<false, 3>($sign, $sign, $($a),*),
+            (None, _) => neon::$k::<false, 4>($sign, $sign, $($a),*),
+        }
+    };
+}
+#[cfg(target_arch = "aarch64")]
+use block_dispatch;
 
 /// Portable reference: walk set bits of `pos = sign & nz` / `neg = !sign & nz`.
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -557,6 +594,8 @@ fn row_dot_scalar(sign: &[u64], nz: Option<&[u64]>, scales: &[f32], x: &[f32], w
 
 #[cfg(target_arch = "aarch64")]
 mod neon {
+    // Kernels index const-size register arrays by loop counter on purpose (full unroll).
+    #![allow(clippy::too_many_arguments, clippy::needless_range_loop)]
     use std::arch::aarch64::*;
 
     /// `vtstq_u32` as a single `cmtst`; LLVM otherwise emits `and` + `cmeq #0`.
@@ -571,35 +610,41 @@ mod neon {
         r
     }
 
-    /// One packed row against `x`. Bits become lane masks via `vtst` against constant
-    /// selectors; the sign picks `x`/`xneg` with one `vbsl` and `nz` zeroes with `vand`,
-    /// so ternary is 5 ALU ops per 4 lanes (binary 3) plus two L1 loads. Four
-    /// accumulators per group hide add latency; the group sum is FMA'd with its scale.
+    /// One packed row against `N ≤ 4` token rows of `x` (`x`/`xneg`: `N * cols` floats,
+    /// `out`: `N`). Bits become lane masks via `cmtst` once per 4 lanes and are shared by
+    /// all `N` tokens; per token the sign picks `x`/`xneg` with one `vbsl` and `nz` zeroes
+    /// with `vand`, then `fadd`. Ternary: 5 ALU ops per 4 lanes at N=1, ~3.5 at N=4.
+    /// `4 / N` accumulators per token hide add latency (N tokens already interleave).
     /// Summation order differs from the scalar path (lane-wise, not bit order).
     ///
     /// # Safety
-    /// `sign`/`nz` hold `scales.len() * wpg` words and `x`/`xneg` 64× as many floats.
+    /// `sign`/`nz` hold `scales.len() * wpg` words and `x`/`xneg` `N * cols` floats with
+    /// `cols >= 64 * words`.
     #[target_feature(enable = "neon")]
-    pub unsafe fn row_dot<const TERNARY: bool>(
+    pub unsafe fn row_dot<const TERNARY: bool, const N: usize>(
         sign: &[u64],
         nz: &[u64],
         scales: &[f32],
         x: &[f32],
         xneg: &[f32],
         wpg: usize,
-    ) -> f32 {
+        cols: usize,
+        out: &mut [f32],
+    ) {
+        const { assert!(N >= 1 && N <= 4) };
         let words = scales.len() * wpg;
-        debug_assert!(sign.len() >= words && nz.len() >= words);
-        debug_assert!(x.len() >= words * 64 && xneg.len() >= words * 64);
+        debug_assert!(sign.len() >= words && nz.len() >= words && cols >= words * 64);
+        debug_assert!(x.len() >= N * cols && xneg.len() >= N * cols && out.len() >= N);
+        let a = 4 / N;
         // sel[i] selects bits 4i..4i+3 of a 32-bit half-word, one per lane, for cmtst.
         let sel: [uint32x4_t; 8] = std::array::from_fn(|i| {
             let b = 1u32 << (4 * i);
             vld1q_u32([b, b << 1, b << 2, b << 3].as_ptr())
         });
-        let mut tot = vdupq_n_f32(0.0);
+        let zero = vdupq_n_f32(0.0);
+        let mut tot = [zero; N];
         for (g, &scale) in scales.iter().enumerate() {
-            let zero = vdupq_n_f32(0.0);
-            let (mut a0, mut a1, mut a2, mut a3) = (zero, zero, zero, zero);
+            let mut acc = [[zero; 4]; N];
             for w in g * wpg..(g + 1) * wpg {
                 // Zero lanes have sign 0, so `neg` is set there too; `nz` masks them.
                 let neg = !*sign.get_unchecked(w);
@@ -608,45 +653,39 @@ mod neon {
                 } else {
                     u64::MAX
                 };
-                let xp = x.as_ptr().add(w * 64);
-                let np = xneg.as_ptr().add(w * 64);
-                macro_rules! chunk {
-                    ($acc:ident, $negd:expr, $nzd:expr, $i:expr, $off:expr) => {{
-                        let xv = vld1q_f32(xp.add($off));
-                        let nv = vld1q_f32(np.add($off));
-                        let mut v = vbslq_f32(cmtst($negd, sel[$i]), nv, xv);
-                        if TERNARY {
-                            let keep = cmtst($nzd, sel[$i]);
-                            v = vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(v), keep));
+                for half in 0..2 {
+                    let negd = vdupq_n_u32((neg >> (32 * half)) as u32);
+                    let nzd = vdupq_n_u32((nzw >> (32 * half)) as u32);
+                    for i in 0..8 {
+                        let off = w * 64 + half * 32 + i * 4;
+                        let mneg = cmtst(negd, sel[i]);
+                        let keep = cmtst(nzd, sel[i]);
+                        for j in 0..N {
+                            let xv = vld1q_f32(x.as_ptr().add(j * cols + off));
+                            let nv = vld1q_f32(xneg.as_ptr().add(j * cols + off));
+                            let mut v = vbslq_f32(mneg, nv, xv);
+                            if TERNARY {
+                                v = vreinterpretq_f32_u32(vandq_u32(
+                                    vreinterpretq_u32_f32(v),
+                                    keep,
+                                ));
+                            }
+                            acc[j][i % a] = vaddq_f32(acc[j][i % a], v);
                         }
-                        $acc = vaddq_f32($acc, v);
-                    }};
+                    }
                 }
-                let negd = vdupq_n_u32(neg as u32);
-                let nzd = vdupq_n_u32(nzw as u32);
-                chunk!(a0, negd, nzd, 0, 0);
-                chunk!(a1, negd, nzd, 1, 4);
-                chunk!(a2, negd, nzd, 2, 8);
-                chunk!(a3, negd, nzd, 3, 12);
-                chunk!(a0, negd, nzd, 4, 16);
-                chunk!(a1, negd, nzd, 5, 20);
-                chunk!(a2, negd, nzd, 6, 24);
-                chunk!(a3, negd, nzd, 7, 28);
-                let negd = vdupq_n_u32((neg >> 32) as u32);
-                let nzd = vdupq_n_u32((nzw >> 32) as u32);
-                chunk!(a0, negd, nzd, 0, 32);
-                chunk!(a1, negd, nzd, 1, 36);
-                chunk!(a2, negd, nzd, 2, 40);
-                chunk!(a3, negd, nzd, 3, 44);
-                chunk!(a0, negd, nzd, 4, 48);
-                chunk!(a1, negd, nzd, 5, 52);
-                chunk!(a2, negd, nzd, 6, 56);
-                chunk!(a3, negd, nzd, 7, 60);
             }
-            let gs = vaddq_f32(vaddq_f32(a0, a1), vaddq_f32(a2, a3));
-            tot = vfmaq_n_f32(tot, gs, scale);
+            for j in 0..N {
+                let gs = vaddq_f32(
+                    vaddq_f32(acc[j][0], acc[j][1]),
+                    vaddq_f32(acc[j][2], acc[j][3]),
+                );
+                tot[j] = vfmaq_n_f32(tot[j], gs, scale);
+            }
         }
-        vaddvq_f32(tot)
+        for j in 0..N {
+            *out.get_unchecked_mut(j) = vaddvq_f32(tot[j]);
+        }
     }
 
     #[inline(always)]
@@ -671,35 +710,41 @@ mod neon {
         acc
     }
 
-    /// int8 variant: `x8` is the permuted int8 activation row, `xs` its per-group scales.
-    /// Each 64-bit word is broadcast once; chunk k (16 lanes) tests bit `2k + (j >> 3)` of
-    /// byte `j & 7`, so `t = cmtst(neg) - cmtst(pos)` ∈ {-1, 0, 1} costs 3 ops per 16
-    /// lanes (binary: `cmtst(neg) | 1`, 2 ops) before one `vdotq_s32`.
+    /// int8 variant for `N ≤ 4` tokens: `x8` holds `N` permuted int8 activation rows
+    /// (`N * cols`), `xs` their per-group scales (`N * groups`). Each 64-bit word is
+    /// broadcast and expanded once — chunk k (16 lanes) tests bit `2k + (j >> 3)` of byte
+    /// `j & 7`, `t = cmtst(neg) − cmtst(pos)` ∈ {-1, 0, 1} (binary: `cmtst(neg) | 1`) — then
+    /// one `sdot` per token per chunk. ~4.5 ops per 16 weights at N=1, ~1.9 at N=4.
     ///
     /// # Safety
-    /// `sign`/`nz` hold `scales.len() * wpg` words, `x8` 64× as many bytes, `xs` one
-    /// scale per group; caller checked the `dotprod` feature.
+    /// `sign`/`nz` hold `scales.len() * wpg` words, `x8` `N * cols` bytes with
+    /// `cols >= 64 * words`, `xs` `N * groups` scales; caller checked the `dotprod` feature.
     #[target_feature(enable = "neon,dotprod")]
-    pub unsafe fn row_dot_i8<const TERNARY: bool>(
+    pub unsafe fn row_dot_i8<const TERNARY: bool, const N: usize>(
         sign: &[u64],
         nz: &[u64],
         scales: &[f32],
         x8: &[i8],
         xs: &[f32],
         wpg: usize,
-    ) -> f32 {
+        cols: usize,
+        groups: usize,
+        out: &mut [f32],
+    ) {
+        const { assert!(N >= 1 && N <= 4) };
         let words = scales.len() * wpg;
-        debug_assert!(sign.len() >= words && nz.len() >= words && x8.len() >= words * 64);
-        debug_assert!(xs.len() >= scales.len());
+        debug_assert!(sign.len() >= words && nz.len() >= words && cols >= words * 64);
+        debug_assert!(x8.len() >= N * cols && xs.len() >= N * groups && out.len() >= N);
+        let a = 4 / N;
         let sel: [uint8x16_t; 4] = std::array::from_fn(|k| {
             let m: [u8; 16] = std::array::from_fn(|j| 1 << (2 * k + (j >> 3)));
             vld1q_u8(m.as_ptr())
         });
         let ones = vdupq_n_s8(1);
-        let mut tot = vdupq_n_f32(0.0);
+        let zero = vdupq_n_s32(0);
+        let mut tot = [vdupq_n_f32(0.0); N];
         for (g, &scale) in scales.iter().enumerate() {
-            let zero = vdupq_n_s32(0);
-            let (mut a0, mut a1, mut a2, mut a3) = (zero, zero, zero, zero);
+            let mut acc = [[zero; 4]; N];
             for w in g * wpg..(g + 1) * wpg {
                 let s = *sign.get_unchecked(w);
                 let n = if TERNARY {
@@ -709,28 +754,33 @@ mod neon {
                 };
                 let negd = vreinterpretq_u8_u64(vdupq_n_u64(!s & n));
                 let posd = vreinterpretq_u8_u64(vdupq_n_u64(s & n));
-                let xp = x8.as_ptr().add(w * 64);
-                macro_rules! chunk {
-                    ($acc:ident, $k:expr) => {{
-                        let xv = vld1q_s8(xp.add($k * 16));
-                        let nm = vreinterpretq_s8_u8(cmtst8(negd, sel[$k]));
-                        let t = if TERNARY {
-                            vsubq_s8(nm, vreinterpretq_s8_u8(cmtst8(posd, sel[$k])))
-                        } else {
-                            vorrq_s8(nm, ones)
-                        };
-                        $acc = sdot($acc, t, xv);
-                    }};
+                let t: [int8x16_t; 4] = std::array::from_fn(|k| {
+                    let nm = vreinterpretq_s8_u8(cmtst8(negd, sel[k]));
+                    if TERNARY {
+                        vsubq_s8(nm, vreinterpretq_s8_u8(cmtst8(posd, sel[k])))
+                    } else {
+                        vorrq_s8(nm, ones)
+                    }
+                });
+                for j in 0..N {
+                    let xp = x8.as_ptr().add(j * cols + w * 64);
+                    for k in 0..4 {
+                        acc[j][k % a] = sdot(acc[j][k % a], t[k], vld1q_s8(xp.add(k * 16)));
+                    }
                 }
-                chunk!(a0, 0);
-                chunk!(a1, 1);
-                chunk!(a2, 2);
-                chunk!(a3, 3);
             }
-            let sum = vaddq_s32(vaddq_s32(a0, a1), vaddq_s32(a2, a3));
-            tot = vfmaq_n_f32(tot, vcvtq_f32_s32(sum), scale * *xs.get_unchecked(g));
+            for j in 0..N {
+                let sum = vaddq_s32(
+                    vaddq_s32(acc[j][0], acc[j][1]),
+                    vaddq_s32(acc[j][2], acc[j][3]),
+                );
+                let sc = scale * *xs.get_unchecked(j * groups + g);
+                tot[j] = vfmaq_n_f32(tot[j], vcvtq_f32_s32(sum), sc);
+            }
         }
-        vaddvq_f32(tot)
+        for j in 0..N {
+            *out.get_unchecked_mut(j) = vaddvq_f32(tot[j]);
+        }
     }
 }
 
@@ -1567,11 +1617,11 @@ mod tests {
                 }
             });
             let q = quant_from_values(&vals, group, ternary);
-            let x = Array2::from_shape_fn((2, cols), |(s, c)| {
+            let x = Array2::from_shape_fn((5, cols), |(s, c)| {
                 ((c * 37 + s * 11) % 23) as f32 * 0.1 - 1.1
             });
             let y = q.matmul(&x);
-            for s in 0..2 {
+            for s in 0..5 {
                 let xr = x.row(s).to_vec();
                 for r in 0..rows {
                     let w0 = r * q.words_per_row;
@@ -1610,11 +1660,11 @@ mod tests {
                 }
             });
             let q = quant_from_values(&vals, group, ternary);
-            let x = Array2::from_shape_fn((2, cols), |(s, c)| {
+            let x = Array2::from_shape_fn((5, cols), |(s, c)| {
                 ((c * 37 + s * 11) % 23) as f32 * 0.1 - 1.1
             });
             let y = q.matmul(&x);
-            let y8 = q.matmul_i8(x.as_slice().unwrap(), 2);
+            let y8 = q.matmul_i8(x.as_slice().unwrap(), 5);
             let (mut err, mut norm) = (0f32, 0f32);
             for (a, b) in y.iter().zip(y8.iter()) {
                 err += (a - b).powi(2);
