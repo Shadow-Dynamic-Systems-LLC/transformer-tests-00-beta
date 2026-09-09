@@ -16,8 +16,9 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.6 s** (2.1 s before the code
   pass-through), binary **1.3–1.7 s**
   with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
-- Current decode (2026-09-09, end of day): **int8 ~17 tok/s ternary (16.8–18.0 across runs),
-  f32 4.2**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. History below is in order of landing.
+- Current decode (2026-09-09, end of day): **int8 ~18.5 tok/s ternary (17–19 across runs),
+  f32 4.2**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. Day started
+  at 1.0 tok/s. History below is in order of landing.
 - `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
   tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
   answers** (1-bit is otherwise unrunnable: mlx-lm rejects it). int8: prefill ~17 tok/s,
@@ -137,9 +138,10 @@ score row, without changing tensors or weights. See
 in probe timing, so omit this flag for throughput studies.
 
 1. **Decode matmul vs DRAM**: ~60 ms/token of matmul ≈ 110 GB/s cold vs 245 GB/s ceiling.
-   Candidates: E-core chunk tails (a 64-row chunk takes ~3× longer there; try claiming
-   smaller chunks once `next_row` passes ~80%), prefetch hints, or pinning pool workers
-   to P-cores via QoS. KV cache is re-concatenated every token (`ndarray::concatenate`):
+   Tried: guided chunking (chunks shrink toward the tail) — no measurable gain, reverted.
+   Untried: prefetch hints, pinning pool workers to P-cores via QoS, and measuring whether
+   the remaining ~45 ms matmul is bandwidth (weights) or the 3 loads/16 weights of x8
+   hitting L1 on E-cores. KV cache is re-concatenated every token (`ndarray::concatenate`):
    fine at short context, O(n²) at long — preallocate.
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
