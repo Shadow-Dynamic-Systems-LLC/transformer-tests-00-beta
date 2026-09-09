@@ -127,6 +127,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     }
     let dt = t.elapsed().as_secs_f32();
     writeln!(out)?;
+    out.flush()?;
     if profile {
         report("decode", generated.len(), finish_profile(), dt as f64);
     }

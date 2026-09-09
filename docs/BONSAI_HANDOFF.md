@@ -16,8 +16,8 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
 - Loader rebuilt (2026-09-09): full ternary **193.4 s → 1.6 s** (2.1 s before the code
   pass-through), binary **1.3–1.7 s**
   with warm filesystem caches. Header/file reused, planes extracted directly from packed bytes.
-- Current decode (2026-09-09, end of day): **int8 12.9 tok/s ternary / 13.7 1-bit, f32 3.7**;
-  prefill int8 ~29 tok/s at 85 tokens. History below is in order of landing.
+- Current decode (2026-09-09, end of day): **int8 ~17 tok/s ternary (16.8–18.0 across runs),
+  f32 4.2**; prefill int8 ~30 tok/s at 85 tokens. mlx-lm Metal reference: 32.9. History below is in order of landing.
 - `examples/bonsai_generate.rs` (2026-09-09): chat template (thinking off unless `--think`),
   tokenizer, prefill, streaming greedy decode. Ternary and **1-bit pack both produce coherent
   answers** (1-bit is otherwise unrunnable: mlx-lm rejects it). int8: prefill ~17 tok/s,
@@ -36,8 +36,11 @@ Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushe
   spinning pool with rayon on the same path — with the recurrence still on rayon it starved
   to 42 ms/token. Decode int8: 7.6 → **12.9 tok/s** (probe), 1-bit **13.7**, f32 3.7.
   Decode matmul 59–76 ms/token ≈ 90–110 GB/s cold weights; DRAM ceiling measured 245 GB/s
-  (`bonsai_gemv_bench --membw`). `BONSAI_MIN_ROWS` (default 16) sets rows per chunk: 4 halved
-  throughput on square shapes (prefetcher restarts).
+  (`bonsai_gemv_bench --membw`). `BONSAI_MIN_ROWS` (default 64) sets rows per chunk; on the real
+  model 16 → 14.6, 32 → 15.4, 64 → 17.4, 128 → 18.0, 256 → 17.1 tok/s (4-row chunks halved
+  the square-shape bench: prefetcher restarts). Attention heads and the int8 activation
+  prep also run on the pool; attention stays serial while `repeat_probe` is collecting
+  (its collector is thread-local).
 - GDN recurrence: heads in parallel on the pool, decay fused into the kv_mem pass (2 passes
   over S instead of 3). Prefill 8.4 → 1.35 ms/token, decode 9.2 → 2.2. Numerics identical.
 - Small-projection serial cutoff (`rows_par`, ≤1M weights): within run-to-run noise
@@ -130,10 +133,11 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
-1. **Decode non-matmul, now 15%**: attention 5.6 ms/token (serial), int8 activation prep
-   3 ms (serial, per-group absmax + permute — put on the pool), conv 3 ms, MLP elementwise
-   1.8 ms. Matmul at ~100 GB/s cold vs 245 GB/s DRAM ceiling: try `BONSAI_MIN_ROWS` 32–64
-   on the real model, and check E-core chunk tails (a 16-row chunk takes ~3× longer there).
+1. **Decode matmul vs DRAM**: ~60 ms/token of matmul ≈ 110 GB/s cold vs 245 GB/s ceiling.
+   Candidates: E-core chunk tails (a 64-row chunk takes ~3× longer there; try claiming
+   smaller chunks once `next_row` passes ~80%), prefetch hints, or pinning pool workers
+   to P-cores via QoS. KV cache is re-concatenated every token (`ndarray::concatenate`):
+   fine at short context, O(n²) at long — preallocate.
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
    Study this gap and larger contexts. Cold-storage load latency remains unmeasured.

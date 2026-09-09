@@ -35,7 +35,7 @@ pub fn set_int8_activations(on: bool) {
     INT8_ACTIVATIONS.store(on, Ordering::Relaxed);
 }
 
-/// Rows per pool chunk in `rows_par` (`BONSAI_MIN_ROWS`, default 16). Larger chunks give
+/// Rows per pool chunk in `rows_par` (`BONSAI_MIN_ROWS`, default 64). Larger chunks give
 /// the hardware prefetcher longer contiguous streams; smaller ones balance P/E cores better.
 fn min_rows_per_job() -> usize {
     static ROWS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -44,7 +44,7 @@ fn min_rows_per_job() -> usize {
             .ok()
             .and_then(|v| v.parse().ok())
             .filter(|&n| n > 0)
-            .unwrap_or(16)
+            .unwrap_or(64)
     })
 }
 
@@ -595,20 +595,34 @@ impl QuantLinear {
         };
         let mut x8 = vec![0i8; seq * cols];
         let mut xsc = vec![0f32; seq * groups];
-        for s in 0..seq {
-            for g in 0..groups {
+        let (x8_ptr, xsc_ptr) = (x8.as_mut_ptr() as usize, xsc.as_mut_ptr() as usize);
+        // One job per (token, group) block of 8 groups; ~3 ms/token serial otherwise.
+        pool::global().run(seq * groups, 8, &|j0, j1| {
+            for j in j0..j1 {
+                let (s, g) = (j / groups, j % groups);
                 let src = &xs[s * cols + g * group..s * cols + (g + 1) * group];
                 let m = src.iter().fold(0f32, |m, v| m.max(v.abs()));
                 let inv = if m > 0.0 { 127.0 / m } else { 0.0 };
-                xsc[s * groups + g] = m / 127.0;
+                // SAFETY: each (s, g) block is claimed exactly once, so the slices are
+                // disjoint and the buffers outlive the call.
+                let (dst, sc) = unsafe {
+                    (
+                        std::slice::from_raw_parts_mut(
+                            (x8_ptr as *mut i8).add(s * cols + g * group),
+                            group,
+                        ),
+                        &mut *(xsc_ptr as *mut f32).add(s * groups + g),
+                    )
+                };
+                *sc = m / 127.0;
                 for (b, block) in src.chunks_exact(blk).enumerate() {
-                    let dst = &mut x8[s * cols + g * group + b * blk..][..blk];
+                    let dst = &mut dst[b * blk..(b + 1) * blk];
                     for (l, v) in block.iter().enumerate() {
                         dst[perm[l]] = (v * inv).round() as i8;
                     }
                 }
             }
-        }
+        });
         drop(prep_timer);
         let bpr = self.bytes_per_row;
         self.rows_par(seq, |r, out| {
@@ -1499,44 +1513,70 @@ impl BonsaiModel {
         let scale = 1.0 / (hd as f32).sqrt();
         let rep = nh / nkv;
         let mut out = Array2::zeros((seq, nh * hd));
-        let mut scores = vec![0f32; kv_len];
-        for h in 0..nh {
+        // One (head, token) step: causal softmax attention over the cache, then the gate.
+        let head_token = |h: usize, t: usize, scores: &mut Vec<f32>, o: &mut [f32]| {
             let kh = h / rep;
-            for t in 0..seq {
-                let qpos = pos_offset + t;
-                let last = qpos.min(kv_len - 1);
-                let q_row = q.row(t);
-                let qv = &q_row.as_slice().unwrap()[h * hd..(h + 1) * hd];
-                let mut max = f32::NEG_INFINITY;
-                for (j, score) in scores.iter_mut().enumerate().take(last + 1) {
-                    let k_row = k.row(j);
-                    let kv = &k_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
-                    let s = qv.iter().zip(kv).map(|(a, b)| a * b).sum::<f32>() * scale;
-                    *score = s;
-                    max = max.max(s);
-                }
-                // Only causally valid raw scores: masked/future slots would create false repeats.
-                repeat_probe::observe(layer_index, h, qpos, &scores[..=last]);
-                let mut denom = 0f32;
-                for score in scores.iter_mut().take(last + 1) {
-                    *score = (*score - max).exp();
-                    denom += *score;
-                }
-                let g_row = gate.row(t);
-                let mut o = out.row_mut(t);
-                let o = &mut o.as_slice_mut().unwrap()[h * hd..(h + 1) * hd];
-                for (j, &score) in scores.iter().enumerate().take(last + 1) {
-                    let w = score / denom;
-                    let v_row = v.row(j);
-                    let vv = &v_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
-                    for d in 0..hd {
-                        o[d] += w * vv[d];
-                    }
-                }
+            let qpos = pos_offset + t;
+            let last = qpos.min(kv_len - 1);
+            let q_row = q.row(t);
+            let qv = &q_row.as_slice().unwrap()[h * hd..(h + 1) * hd];
+            let mut max = f32::NEG_INFINITY;
+            for (j, score) in scores.iter_mut().enumerate().take(last + 1) {
+                let k_row = k.row(j);
+                let kv = &k_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
+                let s = qv.iter().zip(kv).map(|(a, b)| a * b).sum::<f32>() * scale;
+                *score = s;
+                max = max.max(s);
+            }
+            // Only causally valid raw scores: masked/future slots would create false repeats.
+            repeat_probe::observe(layer_index, h, qpos, &scores[..=last]);
+            let mut denom = 0f32;
+            for score in scores.iter_mut().take(last + 1) {
+                *score = (*score - max).exp();
+                denom += *score;
+            }
+            let g_row = gate.row(t);
+            for (j, &score) in scores.iter().enumerate().take(last + 1) {
+                let w = score / denom;
+                let v_row = v.row(j);
+                let vv = &v_row.as_slice().unwrap()[kh * hd..(kh + 1) * hd];
                 for d in 0..hd {
-                    o[d] *= sigmoid(g_row[h * hd + d]);
+                    o[d] += w * vv[d];
                 }
             }
+            for d in 0..hd {
+                o[d] *= sigmoid(g_row[h * hd + d]);
+            }
+        };
+        if repeat_probe::active() {
+            // The repeat probe collects on the calling thread: stay serial.
+            let mut scores = vec![0f32; kv_len];
+            for h in 0..nh {
+                for t in 0..seq {
+                    let mut o = out.row_mut(t);
+                    let o = &mut o.as_slice_mut().unwrap()[h * hd..(h + 1) * hd];
+                    head_token(h, t, &mut scores, o);
+                }
+            }
+        } else {
+            let out_ptr = out.as_mut_ptr() as usize;
+            let row_stride = nh * hd;
+            pool::global().run(nh, 1, &|h0, h1| {
+                let mut scores = vec![0f32; kv_len];
+                for h in h0..h1 {
+                    for t in 0..seq {
+                        // SAFETY: each head's slice of every output row is claimed once,
+                        // so the slices are disjoint and `out` outlives the call.
+                        let o = unsafe {
+                            std::slice::from_raw_parts_mut(
+                                (out_ptr as *mut f32).add(t * row_stride + h * hd),
+                                hd,
+                            )
+                        };
+                        head_token(h, t, &mut scores, o);
+                    }
+                }
+            });
         }
         *cache = Some((k, v));
         drop(attention_timer);

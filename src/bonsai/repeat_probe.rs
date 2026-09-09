@@ -39,6 +39,11 @@ pub fn finish() -> RepeatReport {
     PROBE.with(|p| p.borrow_mut().take().unwrap_or_default())
 }
 
+/// Whether a collection interval is open on this thread (observers must then stay serial).
+pub(super) fn active() -> bool {
+    PROBE.with(|p| p.borrow().is_some())
+}
+
 pub(super) fn observe(layer: usize, head: usize, query_position: usize, scores: &[f32]) {
     PROBE.with(|p| {
         let mut p = p.borrow_mut();
