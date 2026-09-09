@@ -1,6 +1,6 @@
 //! Compare the Rust Bonsai forward against mlx-lm reference activations.
 //!
-//!   cargo run --release --example bonsai_probe -- PACK_DIR ORACLE_DIR [n_layers] [--decode N]
+//!   cargo run --release --example bonsai_probe -- PACK_DIR ORACLE_DIR [n_layers] [--decode N] [--int8]
 //!
 //! ORACLE_DIR comes from experiments/08_bonsai_weight_study/dump_oracle.py (raw f32 dumps +
 //! shapes.json). With all layers loaded, also compares logits and, with
@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let pack = PathBuf::from(
         args.first()
-            .ok_or("usage: bonsai_probe PACK ORACLE [n_layers] [--decode N]")?,
+            .ok_or("usage: bonsai_probe PACK ORACLE [n_layers] [--decode N] [--int8]")?,
     );
     let oracle = PathBuf::from(args.get(1).ok_or("missing ORACLE_DIR")?);
     let mut n_layers: Option<usize> = None;
@@ -67,6 +67,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             "--decode" => {
                 decode = args[i + 1].parse()?;
                 i += 2;
+            }
+            "--int8" => {
+                sds_quantization::bonsai::set_int8_activations(true);
+                i += 1;
             }
             "--trace" => {
                 trace = true;
