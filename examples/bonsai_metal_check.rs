@@ -19,8 +19,11 @@ fn check(ctx: &MetalCtx, name: &str, q: &QuantLinear, n: usize) {
     };
     let x = Array2::from_shape_fn((n, cols), |_| rnd() * (1.0 + 4.0 * rnd().abs()));
     let y_cpu = q.matmul(&x);
+    // The GPU kernel takes pre-rotated activations (Bonsai 2 packs); `matmul` rotates itself.
+    let rot = q.hadamard().map(|h| h.forward_rows(x.as_slice().unwrap()));
+    let xs = rot.as_deref().unwrap_or_else(|| x.as_slice().unwrap());
     let w = ctx.upload(q);
-    let y_gpu = ctx.matvec(&w, x.as_slice().unwrap(), n, 1);
+    let y_gpu = ctx.matvec(&w, xs, n, 1);
     let (mut e, mut nrm) = (0f64, 0f64);
     for s in 0..n {
         for r in 0..rows {
@@ -30,14 +33,14 @@ fn check(ctx: &MetalCtx, name: &str, q: &QuantLinear, n: usize) {
         }
     }
     // Throughput: warm up, then 50 dispatches in one command buffer vs one per call.
-    ctx.matvec(&w, x.as_slice().unwrap(), n, 10);
+    ctx.matvec(&w, xs, n, 10);
     let reps = 50;
     let t = Instant::now();
-    ctx.matvec(&w, x.as_slice().unwrap(), n, reps);
+    ctx.matvec(&w, xs, n, reps);
     let per_call = t.elapsed().as_secs_f64() / reps as f64;
     let t = Instant::now();
     for _ in 0..5 {
-        ctx.matvec(&w, x.as_slice().unwrap(), n, 1);
+        ctx.matvec(&w, xs, n, 1);
     }
     let single = t.elapsed().as_secs_f64() / 5.0;
     println!(
@@ -66,7 +69,9 @@ fn main() {
     }
     for n in [1, 4] {
         check(&ctx, "in_proj_qkv", &l.in_proj_qkv, n);
-        check(&ctx, "in_proj_b", &l.in_proj_b, n);
+        if let Some(q) = l.in_proj_b.as_quant() {
+            check(&ctx, "in_proj_b", q, n);
+        }
         check(&ctx, "out_proj", &l.out_proj, n);
         check(&ctx, "down_proj", &layer.down_proj, n);
     }

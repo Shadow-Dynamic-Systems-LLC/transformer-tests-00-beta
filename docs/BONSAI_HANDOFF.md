@@ -3,6 +3,37 @@
 Last verified: 2026-09-09 on the reference Mac (`the reference Mac`, Apple arm64, 64 GB).
 Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushed).
 
+## Bonsai 2 27B (2026-09-24)
+
+PrismML's Bonsai 2 (base Qwen3.8-27B, 84.78 vs Bonsai 1's 80.98 on the same 14 thinking
+benchmarks) runs in the same engine: `experiments/bonsai/Ternary-Bonsai-2-27B-mlx-2bit`
+(`prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`, 8.6 GB incl. an unused FP16 vision tower).
+
+- Architecture, tensor names and the 2-bit affine g128 packing are unchanged. Two format
+  changes: (1) every packed matrix incl. `embed_tokens`/`lm_head` is stored in a blockwise
+  **Hadamard-rotated basis** (block 1024, Sylvester WHT scaled `1/√1024`, ±1 `<name>.signs`
+  per module; one sign vector per input width, shared by all modules of that width);
+  the forward feeds `H·(signs⊙x)` and embedding rows take the inverse `signs⊙H·w`.
+  (2) the GDN control projections `in_proj_a`/`in_proj_b` are dense F32 `[48, 5120]`.
+- Engine: `Hadamard` on `QuantLinear` (`rotate_input` once per shared input, then
+  `matmul_rotated`; unrolled 8-point first stage, scale fused into the last stage),
+  `Proj::{Quant,Dense}` for the control projections (pooled row-dot), loader reads
+  `config.modules` blocks + `.signs` and errors on a rotated pack without them.
+  Loading Bonsai 2 without the rotation gives wrong output, not an error.
+- Parity vs the pack's own MLX runtime in f32 (`dump_oracle_bonsai2.py`, stock mlx 0.32.0 /
+  mlx-lm 0.31.3 / mlx-vlm 0.6.3 in `experiments/bonsai/.venv-bonsai2`; oracle in
+  `experiments/bonsai/oracle_bonsai2_f32`): embedding bit-exact, all 64 layers ≤6e-5,
+  logits 2.3e-5, identical top-5. int8 activations: logits 4.4e-3 (Bonsai 1: 1.2e-2 — the
+  rotation flattens activation outliers), 5/5 top-5. Bonsai 1 packs unchanged (regression
+  probe identical).
+- Decode int8 (`bonsai_probe --int8 --decode 32`, same session): **19.2 tok/s** vs Bonsai 1
+  19.8. Per step: rotation 1.5 ms, dense control projections 0.8 ms (was 9.5 ms through
+  ndarray `dot`). `bonsai_generate --int8` answers correctly (thinking off via the new
+  template's `enable_thinking`; the template also takes `reasoning_effort` medium/xhigh).
+- Oracle quirks: `runtime/artifact.load_model` rejects the pack (checks `schema_version == 1`,
+  pack says 2) — `vision_artifact.load_vl_model(load_processor=False)` works and needs
+  `cache=lm.make_cache()` for the attention layers. No 1-bit Bonsai 2 pack exists yet.
+
 ## State
 
 - `src/bonsai.rs` runs PrismML's Bonsai 27B (Qwen3.6-27B hybrid: 48 Gated DeltaNet +
@@ -136,6 +167,35 @@ PrismML MLX fork). The Rust path is alphabet-agnostic, so the 1-bit pack runs un
   `block 0.1.6`, which rustc flags as future-incompatible.
 - Not done: fp16 activations (MLX uses them; halves x traffic), 1-bit kernel tuning, any
   non-matvec kernel.
+
+## Metal kernel sources to mine for M2+ (surveyed 2026-09-19)
+
+Geometry for the 16 attention layers (from `text_config` of the Qwen3.6 packs): `head_dim=256`,
+16 Q heads / 2 KV heads (GQA factor 8), full attention every 4th layer; the other 48 are
+Gated DeltaNet (`linear_key_head_dim=128`, `linear_value_head_dim=128`). Both sources below are
+MIT and embed their kernels as plain MSL strings with flat buffer args, the same shape as
+`metal_gemv.rs`, so they lift by copy rather than by linking.
+
+- **GQA decode attention** — `mlx_mfa/gqa_decode_cider.py` (pip `mlx-mfa` 2.62.1, in the
+  system Python 3.12 site-packages; port of Mininglamp `cider_sdpa_vector_2pass`). ~300 lines:
+  pass 1 = split-KV partial softmax, one threadgroup column per KV head serving all `gqa`
+  Q heads (`grid=(Hkv*32, B*gqa, blocks)`, `threadgroup=(32, gqa, 1)`), so K/V are read once
+  per group; pass 2 reduces partials. Inputs `q [B,Hq,1,D]`, `k/v [B,Hkv,S,D]`, params,
+  scale. D is a template substitution — tuned at 64/128, so instantiate at 256 and check
+  register pressure. Decode-only (`N_q == 1`).
+- **Gated DeltaNet recurrence** — `mlx_lm/models/gated_delta.py` (mlx-lm 0.31.3). The kernel
+  behind the 32.9 tok/s mlx-lm reference; nothing in mlx-mfa covers this and it is 3/4 of the
+  model. Read this first when the recurrence kernel comes up.
+- **Do not fuse dequant into attention.** mlx-mfa's TurboQuant decode notes (`tq_decode.py`)
+  measured on M5 that materializing dequantized K/V and running a dense vector attend is
+  7.6–8.3× faster than a fused low-bit attend. Keep the KV cache fp16; spend effort on
+  matvec + recurrence.
+- **Skip**: mlx-mfa's STEEL/NAX prefill kernels (inside its C++ ext, bound to MLX
+  arrays/streams — a port, not a copy; short chat prefill is fine on a plain causal kernel
+  first) and its SageAttention int8 Q/K path (no int8 GEMM on Apple GPUs, float accumulation).
+- mlx-mfa's own `patch_mlx_lm()` was benchmarked on Qwen3.6-35B-A3B-4bit here: prefill flat,
+  decode 96 → 76 tok/s (M5+ routes D128/decode back to Apple SDPA plus Python overhead).
+  Not for serving; reference source only.
 
 ## Portability (untested)
 

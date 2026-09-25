@@ -15,7 +15,9 @@ fn check(name: &str, q: &QuantLinear, seq: usize) {
         (st >> 11) as f32 / (1u64 << 53) as f32 * 2.0 - 1.0
     };
     let x = Array2::from_shape_fn((seq, cols), |_| rnd() * (1.0 + 4.0 * rnd().abs()));
-    let xs = x.as_slice().unwrap();
+    // The reference sees what the kernels see: the rotated activations (Bonsai 2 packs).
+    let rot = q.hadamard().map(|h| h.forward_rows(x.as_slice().unwrap()));
+    let xs = rot.as_deref().unwrap_or_else(|| x.as_slice().unwrap());
     let y = q.matmul(&x);
     let y8 = q.matmul_i8(xs, seq);
     let (mut e32, mut e8, mut n32, mut n8) = (0f64, 0f64, 0f64, 0f64);
@@ -64,7 +66,9 @@ fn main() {
     };
     for seq in [1, 5] {
         check("in_proj_qkv", &l.in_proj_qkv, seq);
-        check("in_proj_b", &l.in_proj_b, seq);
+        if let Some(q) = l.in_proj_b.as_quant() {
+            check("in_proj_b", q, seq);
+        }
         check("out_proj", &l.out_proj, seq);
         check("down_proj", &layer.down_proj, seq);
     }

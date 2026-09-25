@@ -145,6 +145,9 @@ pub struct BonsaiConfig {
     pub linear_conv_kernel_dim: usize,
     pub vocab_size: usize,
     pub quant: MlxQuantConfig,
+    /// Bonsai 2: Hadamard block per packed module (full tensor name → block), from the
+    /// top-level `modules` list. Empty for unrotated packs.
+    pub hadamard_blocks: std::collections::HashMap<String, usize>,
 }
 
 impl BonsaiConfig {
@@ -197,6 +200,19 @@ impl BonsaiConfig {
             linear_conv_kernel_dim: num("linear_conv_kernel_dim")? as usize,
             vocab_size: num("vocab_size")? as usize,
             quant: MlxQuantConfig::from_config_json(json)?,
+            hadamard_blocks: v
+                .get("modules")
+                .and_then(|m| m.as_array())
+                .map(|mods| {
+                    mods.iter()
+                        .filter_map(|m| {
+                            let path = m.get("path")?.as_str()?;
+                            let block = m.get("block")?.as_u64()? as usize;
+                            (block > 0).then(|| (format!("language_model.{path}"), block))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         };
         if cfg.layer_is_linear.len() != cfg.num_hidden_layers {
             return Err("layer_types length != num_hidden_layers".into());
@@ -239,6 +255,109 @@ pub struct QuantLinear {
     codes: Vec<u8>,
     /// `[rows * groups]`
     scales: Vec<f32>,
+    hadamard: Option<Hadamard>,
+}
+
+/// Blockwise Hadamard rotation folded into the stored weights (Bonsai 2). The runtime
+/// feeds `H · (signs ⊙ x)` per block, `H` the Sylvester Walsh–Hadamard matrix scaled by
+/// `1/√block`; a rotated embedding row takes the inverse, `signs ⊙ H · w`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hadamard {
+    pub block: usize,
+    /// ±1 per input column.
+    pub signs: Vec<f32>,
+}
+
+impl Hadamard {
+    /// In-place Sylvester WHT of one power-of-two block, times `scale`.
+    fn wht(v: &mut [f32], scale: f32) {
+        let n = v.len();
+        let mut h = 1;
+        if n >= 8 {
+            // Stages h = 1, 2, 4 as one unrolled 8-point pass (the per-stage loop overhead
+            // dominates at these widths).
+            for c in v.chunks_exact_mut(8) {
+                let a: [f32; 8] = c.try_into().unwrap();
+                let s0 = [
+                    a[0] + a[1],
+                    a[0] - a[1],
+                    a[2] + a[3],
+                    a[2] - a[3],
+                    a[4] + a[5],
+                    a[4] - a[5],
+                    a[6] + a[7],
+                    a[6] - a[7],
+                ];
+                let s1 = [
+                    s0[0] + s0[2],
+                    s0[1] + s0[3],
+                    s0[0] - s0[2],
+                    s0[1] - s0[3],
+                    s0[4] + s0[6],
+                    s0[5] + s0[7],
+                    s0[4] - s0[6],
+                    s0[5] - s0[7],
+                ];
+                for i in 0..4 {
+                    c[i] = s1[i] + s1[i + 4];
+                    c[i + 4] = s1[i] - s1[i + 4];
+                }
+            }
+            h = 8;
+        }
+        while h < n {
+            let last = 2 * h == n;
+            for pair in v.chunks_exact_mut(2 * h) {
+                // Split halves so the butterfly is a plain zip and auto-vectorises.
+                let (lo, hi) = pair.split_at_mut(h);
+                if last {
+                    for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
+                        let (x, y) = (*a, *b);
+                        *a = (x + y) * scale;
+                        *b = (x - y) * scale;
+                    }
+                } else {
+                    for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
+                        let (x, y) = (*a, *b);
+                        *a = x + y;
+                        *b = x - y;
+                    }
+                }
+            }
+            h *= 2;
+        }
+        if n < 2 {
+            v.iter_mut().for_each(|x| *x *= scale);
+        }
+    }
+
+    fn transform_blocks(&self, v: &mut [f32]) {
+        let scale = 1.0 / (self.block as f32).sqrt();
+        let one = |b: &mut [f32]| Self::wht(b, scale);
+        // Decode rows are a handful of blocks; rayon dispatch would dominate.
+        if v.len() <= 1 << 16 {
+            v.chunks_mut(self.block).for_each(one);
+        } else {
+            v.par_chunks_mut(self.block).for_each(one);
+        }
+    }
+
+    /// `H · (signs ⊙ x)` per block for every row of `xs` (`[seq, cols]`).
+    pub fn forward_rows(&self, xs: &[f32]) -> Vec<f32> {
+        debug_assert_eq!(xs.len() % self.signs.len(), 0);
+        let mut out = xs.to_vec();
+        for row in out.chunks_exact_mut(self.signs.len()) {
+            row.iter_mut().zip(&self.signs).for_each(|(v, s)| *v *= s);
+        }
+        self.transform_blocks(&mut out);
+        out
+    }
+
+    /// `signs ⊙ H · w` in place: undoes `forward_rows` on one row.
+    pub fn inverse_row(&self, w: &mut [f32]) {
+        self.transform_blocks(w);
+        w.iter_mut().zip(&self.signs).for_each(|(v, s)| *v *= s);
+    }
 }
 
 /// Bits `i` of a 32-bit value to bits `2i` of a 64-bit one.
@@ -383,7 +502,30 @@ impl QuantLinear {
             bytes_per_row,
             codes,
             scales,
+            hadamard: None,
         }
+    }
+
+    /// Attach the folded rotation the weights were stored under (see [`Hadamard`]).
+    pub fn set_hadamard(&mut self, block: usize, signs: Vec<f32>) -> Result<(), String> {
+        if block == 0 || !block.is_power_of_two() || !self.cols.is_multiple_of(block) {
+            return Err(format!(
+                "Hadamard block {block} must be a power of two dividing {} columns",
+                self.cols
+            ));
+        }
+        if signs.len() != self.cols || signs.iter().any(|s| *s != 1.0 && *s != -1.0) {
+            return Err(format!(
+                "Hadamard signs must be ±1 per column ({})",
+                self.cols
+            ));
+        }
+        self.hadamard = Some(Hadamard { block, signs });
+        Ok(())
+    }
+
+    pub fn hadamard(&self) -> Option<&Hadamard> {
+        self.hadamard.as_ref()
     }
 
     pub fn from_mlx(t: &MlxQuantTensor) -> Self {
@@ -547,8 +689,28 @@ impl QuantLinear {
         acc
     }
 
+    /// `x` in the basis the weights are stored in: rotated when the pack is Hadamard-folded,
+    /// borrowed as-is otherwise. Modules sharing an input width share one sign vector, so
+    /// one rotation can feed several `matmul_rotated` calls (checked at load).
+    pub fn rotate_input<'a>(&self, x: &'a Array2<f32>) -> std::borrow::Cow<'a, Array2<f32>> {
+        match &self.hadamard {
+            None => std::borrow::Cow::Borrowed(x),
+            Some(h) => {
+                let _timer = ProfileTimer::new("hadamard_rotate");
+                let x = x.as_standard_layout();
+                let rows = h.forward_rows(x.as_slice().unwrap());
+                std::borrow::Cow::Owned(Array2::from_shape_vec(x.dim(), rows).unwrap())
+            }
+        }
+    }
+
     /// `y[t, r] = Σ_c W[r, c] x[t, c]` for `x: [seq, cols]`.
     pub fn matmul(&self, x: &Array2<f32>) -> Array2<f32> {
+        self.matmul_rotated(&self.rotate_input(x))
+    }
+
+    /// [`matmul`](Self::matmul) on an input already passed through [`rotate_input`](Self::rotate_input).
+    pub fn matmul_rotated(&self, x: &Array2<f32>) -> Array2<f32> {
         let _timer = ProfileTimer::new("matmul_inclusive");
         assert_eq!(x.ncols(), self.cols, "matmul: input width mismatch");
         let seq = x.nrows();
@@ -968,11 +1130,68 @@ mod neon {
 // Layers
 // ---------------------------------------------------------------------------
 
+/// A projection that is packed (Bonsai 1: everything) or kept dense (Bonsai 2: the GDN
+/// control projections `in_proj_a` / `in_proj_b`, `[rows, cols]` f32).
+pub enum Proj {
+    Quant(QuantLinear),
+    Dense(Array2<f32>),
+}
+
+impl Proj {
+    /// `y[t, r] = Σ_c W[r, c] x[t, c]`.
+    pub fn matmul(&self, x: &Array2<f32>) -> Array2<f32> {
+        match self {
+            Proj::Quant(q) => q.matmul(x),
+            Proj::Dense(w) => {
+                let _timer = ProfileTimer::new("dense_proj");
+                let (rows, cols) = w.dim();
+                assert_eq!(x.ncols(), cols, "dense matmul: input width mismatch");
+                let seq = x.nrows();
+                let x = x.as_standard_layout();
+                let (xs, ws) = (x.as_slice().unwrap(), w.as_slice().unwrap());
+                // Row-major [seq, rows]; 8 accumulators so the reduction vectorises.
+                let mut ys = vec![0f32; seq * rows];
+                let base = ys.as_mut_ptr() as usize;
+                pool::global().run(rows, 8, &|r0, r1| {
+                    for r in r0..r1 {
+                        let wr = &ws[r * cols..(r + 1) * cols];
+                        for (t, xt) in xs.chunks_exact(cols).enumerate() {
+                            let mut acc = [0f32; 8];
+                            for (a, b) in wr.chunks_exact(8).zip(xt.chunks_exact(8)) {
+                                for l in 0..8 {
+                                    acc[l] += a[l] * b[l];
+                                }
+                            }
+                            let tail = cols / 8 * 8;
+                            let dot = acc.iter().sum::<f32>()
+                                + wr[tail..]
+                                    .iter()
+                                    .zip(&xt[tail..])
+                                    .map(|(a, b)| a * b)
+                                    .sum::<f32>();
+                            // SAFETY: (t, r) is written by exactly one job; `ys` outlives the call.
+                            unsafe { *(base as *mut f32).add(t * rows + r) = dot };
+                        }
+                    }
+                });
+                Array2::from_shape_vec((seq, rows), ys).unwrap()
+            }
+        }
+    }
+
+    pub fn as_quant(&self) -> Option<&QuantLinear> {
+        match self {
+            Proj::Quant(q) => Some(q),
+            Proj::Dense(_) => None,
+        }
+    }
+}
+
 pub struct GdnLayer {
     pub in_proj_qkv: QuantLinear,
     pub in_proj_z: QuantLinear,
-    pub in_proj_b: QuantLinear,
-    pub in_proj_a: QuantLinear,
+    pub in_proj_b: Proj,
+    pub in_proj_a: Proj,
     /// `[conv_dim, kernel]`
     pub conv1d: Array2<f32>,
     pub a_log: Vec<f32>,
@@ -1099,7 +1318,14 @@ impl BonsaiLoader {
         bytes_to_f32_vec_pub(&self.bytes(info)?, info.dtype, info.n_elements())
     }
 
-    fn quantized(&self, base: &str, cfg: MlxQuantConfig) -> Result<QuantLinear, LoadError> {
+    /// `block`: the Hadamard block `config.modules` declares for `base`, if any; the pack
+    /// must then carry `<base>.signs`.
+    fn quantized(
+        &self,
+        base: &str,
+        cfg: MlxQuantConfig,
+        block: Option<usize>,
+    ) -> Result<QuantLinear, LoadError> {
         let w = self.info(&format!("{base}.weight"))?;
         let s = self.info(&format!("{base}.scales"))?;
         let b = self.info(&format!("{base}.biases"))?;
@@ -1126,7 +1352,7 @@ impl BonsaiLoader {
                 });
             }
         }
-        QuantLinear::from_packed(
+        let mut q = QuantLinear::from_packed(
             self.bytes(w)?,
             rows,
             cols,
@@ -1134,7 +1360,43 @@ impl BonsaiLoader {
             self.floats(s)?,
             &self.floats(b)?,
         )
-        .map_err(|e| LoadError::UnsupportedFormat(format!("{base}: {e}")))
+        .map_err(|e| LoadError::UnsupportedFormat(format!("{base}: {e}")))?;
+        let signs = format!("{base}.signs");
+        match (block, self.header.get(&signs)) {
+            (None, None) => {}
+            (Some(block), Some(info)) => q
+                .set_hadamard(block, self.floats(info)?)
+                .map_err(|e| LoadError::UnsupportedFormat(format!("{base}: {e}")))?,
+            (Some(_), None) => return Err(LoadError::MissingWeight(signs)),
+            (None, Some(_)) => {
+                return Err(LoadError::UnsupportedFormat(format!(
+                    "{signs} present but config.modules declares no Hadamard block"
+                )))
+            }
+        }
+        Ok(q)
+    }
+
+    /// Packed (`U32` codes) or dense float projection, by the stored dtype.
+    fn projection(
+        &self,
+        base: &str,
+        cfg: MlxQuantConfig,
+        block: Option<usize>,
+    ) -> Result<Proj, LoadError> {
+        let w = self.info(&format!("{base}.weight"))?;
+        if w.dtype == Dtype::U32 {
+            return self.quantized(base, cfg, block).map(Proj::Quant);
+        }
+        if w.shape.len() != 2 || block.is_some() {
+            return Err(LoadError::UnsupportedFormat(format!(
+                "{base}: dense projection must be 2-D and unrotated"
+            )));
+        }
+        let data = self.floats(w)?;
+        Array2::from_shape_vec((w.shape[0], w.shape[1]), data)
+            .map(Proj::Dense)
+            .map_err(|e| LoadError::UnsupportedFormat(format!("{base}: {e}")))
     }
 }
 
@@ -1171,7 +1433,12 @@ impl BonsaiModel {
             .map_err(LoadError::UnsupportedFormat)?;
         let file = BonsaiLoader::open(&dir.join("model.safetensors"))?;
         let q = config.quant;
-        let ql = |name: &str| -> Result<QuantLinear, LoadError> { file.quantized(name, q) };
+        let ql = |name: &str| -> Result<QuantLinear, LoadError> {
+            file.quantized(name, q, config.hadamard_blocks.get(name).copied())
+        };
+        let pj = |name: &str| -> Result<Proj, LoadError> {
+            file.projection(name, q, config.hadamard_blocks.get(name).copied())
+        };
         let n_layers = max_layers.map_or(config.num_hidden_layers, |m| {
             m.min(config.num_hidden_layers)
         });
@@ -1183,8 +1450,8 @@ impl BonsaiModel {
                 Mixer::Gdn(GdnLayer {
                     in_proj_qkv: ql(&format!("{p}.linear_attn.in_proj_qkv"))?,
                     in_proj_z: ql(&format!("{p}.linear_attn.in_proj_z"))?,
-                    in_proj_b: ql(&format!("{p}.linear_attn.in_proj_b"))?,
-                    in_proj_a: ql(&format!("{p}.linear_attn.in_proj_a"))?,
+                    in_proj_b: pj(&format!("{p}.linear_attn.in_proj_b"))?,
+                    in_proj_a: pj(&format!("{p}.linear_attn.in_proj_a"))?,
                     conv1d: load_conv1d(&file, &format!("{p}.linear_attn.conv1d.weight"))?,
                     a_log: load_1d(&file, &format!("{p}.linear_attn.A_log"))?,
                     dt_bias: load_1d(&file, &format!("{p}.linear_attn.dt_bias"))?,
@@ -1212,6 +1479,27 @@ impl BonsaiModel {
                 up_proj: ql(&format!("{p}.mlp.up_proj"))?,
                 down_proj: ql(&format!("{p}.mlp.down_proj"))?,
             });
+        }
+        for (i, layer) in layers.iter().enumerate() {
+            let shared: &[(&str, &QuantLinear, &QuantLinear)] = match &layer.mixer {
+                Mixer::Gdn(g) => &[("in_proj_qkv/in_proj_z", &g.in_proj_qkv, &g.in_proj_z)],
+                Mixer::Attn(a) => &[
+                    ("q_proj/k_proj", &a.q_proj, &a.k_proj),
+                    ("q_proj/v_proj", &a.q_proj, &a.v_proj),
+                ],
+            };
+            for (what, a, b) in
+                shared
+                    .iter()
+                    .chain([&("gate_proj/up_proj", &layer.gate_proj, &layer.up_proj)])
+            {
+                // The forward rotates a shared input once for these pairs.
+                if a.hadamard() != b.hadamard() {
+                    return Err(LoadError::UnsupportedFormat(format!(
+                        "layer {i}: {what} disagree on the Hadamard rotation"
+                    )));
+                }
+            }
         }
         let final_norm = load_1d(&file, "language_model.model.norm.weight")?;
         let lm_head = if n_layers == config.num_hidden_layers {
@@ -1243,9 +1531,11 @@ impl BonsaiModel {
     pub fn embed(&self, tokens: &[u32]) -> Array2<f32> {
         let mut h = Array2::zeros((tokens.len(), self.config.hidden_size));
         for (i, &t) in tokens.iter().enumerate() {
-            h.row_mut(i).assign(&ndarray::Array1::from_vec(
-                self.embed_tokens.row(t as usize),
-            ));
+            let mut row = self.embed_tokens.row(t as usize);
+            if let Some(hd) = self.embed_tokens.hadamard() {
+                hd.inverse_row(&mut row);
+            }
+            h.row_mut(i).assign(&ndarray::Array1::from_vec(row));
         }
         h
     }
@@ -1281,11 +1571,12 @@ impl BonsaiModel {
                 &layer.post_attention_layernorm,
                 self.config.rms_norm_eps,
             );
-            let mut gate = layer.gate_proj.matmul(&normed);
+            let normed_r = layer.gate_proj.rotate_input(&normed);
+            let mut gate = layer.gate_proj.matmul_rotated(&normed_r);
             let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             gate.mapv_inplace(silu);
             drop(elementwise_timer);
-            let up = layer.up_proj.matmul(&normed);
+            let up = layer.up_proj.matmul_rotated(&normed_r);
             let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             let inner = gate * up;
             drop(elementwise_timer);
@@ -1340,8 +1631,9 @@ impl BonsaiModel {
         let conv_dim = cfg.conv_dim();
         let k_size = cfg.linear_conv_kernel_dim;
 
-        let qkv = g.in_proj_qkv.matmul(x); // [seq, conv_dim]
-        let z = g.in_proj_z.matmul(x); // [seq, value_dim]
+        let xr = g.in_proj_qkv.rotate_input(x);
+        let qkv = g.in_proj_qkv.matmul_rotated(&xr); // [seq, conv_dim]
+        let z = g.in_proj_z.matmul_rotated(&xr); // [seq, value_dim]
         let b = g.in_proj_b.matmul(x); // [seq, hv]
         let a = g.in_proj_a.matmul(x); // [seq, hv]
         if let Some(tr) = trace.as_mut() {
@@ -1536,9 +1828,10 @@ impl BonsaiModel {
             .map(|i| 1.0 / cfg.rope_theta.powf(2.0 * i as f32 / rot as f32))
             .collect();
 
-        let qg = a.q_proj.matmul(x); // [seq, nh * 2hd] = per head [q | gate]
-        let k_raw = a.k_proj.matmul(x); // [seq, nkv * hd]
-        let v_new = a.v_proj.matmul(x);
+        let xr = a.q_proj.rotate_input(x);
+        let qg = a.q_proj.matmul_rotated(&xr); // [seq, nh * 2hd] = per head [q | gate]
+        let k_raw = a.k_proj.matmul_rotated(&xr); // [seq, nkv * hd]
+        let v_new = a.v_proj.matmul_rotated(&xr);
 
         let attention_timer = ProfileTimer::new("attention_core_and_cache");
         let mut q = Array2::zeros((seq, nh * hd));
@@ -1819,17 +2112,17 @@ mod tests {
         };
         let old = crate::mlx_quant::load_quantized(file.path(), "q", cfg).unwrap();
         assert_eq!(
-            loader.quantized("q", cfg).unwrap().row(0),
+            loader.quantized("q", cfg, None).unwrap().row(0),
             old.dequantize().row(0).to_vec()
         );
         assert_eq!(
-            loader.quantized("q", cfg).unwrap().row(0),
+            loader.quantized("q", cfg, None).unwrap().row(0),
             old.dequantize().row(0).to_vec()
         );
-        assert!(loader.quantized("missing", cfg).is_err());
+        assert!(loader.quantized("missing", cfg, None).is_err());
         loader.header.get_mut("q.biases").unwrap().shape = vec![1, 2];
         assert!(matches!(
-            loader.quantized("q", cfg),
+            loader.quantized("q", cfg, None),
             Err(LoadError::ShapeMismatch { .. })
         ));
     }
@@ -2055,5 +2348,92 @@ mod tests {
         apply_rope(&mut h, 1, &[std::f32::consts::FRAC_PI_2, 0.0], 2);
         assert!((h[0]).abs() < 1e-6 && (h[2] - 1.0).abs() < 1e-6);
         assert_eq!(&h[4..], &[9.0, 9.0]);
+    }
+    #[test]
+    fn hadamard_rotation_matches_reference_and_inverts() {
+        // H4 (Sylvester) / 2 applied to signs ⊙ x, checked against the explicit matrix.
+        let h = Hadamard {
+            block: 4,
+            signs: vec![1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, -1.0],
+        };
+        let x = [0.5f32, -1.25, 2.0, 0.75, 3.0, -0.5, 1.5, -2.0];
+        let y = h.forward_rows(&x);
+        let h4 = [
+            [1., 1., 1., 1.],
+            [1., -1., 1., -1.],
+            [1., 1., -1., -1.],
+            [1., -1., -1., 1.],
+        ];
+        for b in 0..2 {
+            for i in 0..4 {
+                let want: f32 = (0..4)
+                    .map(|j| h4[i][j] * h.signs[b * 4 + j] * x[b * 4 + j])
+                    .sum::<f32>()
+                    / 2.0;
+                assert!((y[b * 4 + i] - want).abs() < 1e-6);
+            }
+        }
+        // Block 16 exercises the unrolled 8-point stage: H[i][j] = (-1)^popcount(i & j) / 4.
+        let h16 = Hadamard {
+            block: 16,
+            signs: vec![1.0; 16],
+        };
+        let x16: Vec<f32> = (0..16u32).map(|i| (i as f32 * 0.37).sin()).collect();
+        let y16 = h16.forward_rows(&x16);
+        for (i, &got) in y16.iter().enumerate() {
+            let want: f32 = (0..16usize)
+                .map(|j| {
+                    if (i & j).count_ones() % 2 == 0 {
+                        x16[j]
+                    } else {
+                        -x16[j]
+                    }
+                })
+                .sum::<f32>()
+                / 4.0;
+            assert!((got - want).abs() < 1e-5, "{i}: {got} vs {want}");
+        }
+        let mut back = y.clone();
+        h.inverse_row(&mut back);
+        for (a, b) in back.iter().zip(&x) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        // A rotated QuantLinear multiplies by the rotated activations.
+        let rows = 3;
+        let cols = 128;
+        let sign: Vec<u64> = (0..rows * 2)
+            .map(|i| 0x9E37_79B9_7F4A_7C15u64.rotate_left(i as u32))
+            .collect();
+        let nz: Vec<u64> = (0..rows * 2)
+            .map(|i| !(0x0F0F_F0F0u64 << (i % 7)))
+            .collect();
+        let base = QuantLinear::from_planes(rows, cols, 64, sign, Some(nz), vec![0.5; rows * 2]);
+        let mut q = QuantLinear::from_codes(
+            rows,
+            cols,
+            64,
+            true,
+            base.codes().to_vec(),
+            base.scales().to_vec(),
+        );
+        let signs: Vec<f32> = (0..cols)
+            .map(|i| if i % 3 == 0 { -1.0 } else { 1.0 })
+            .collect();
+        q.set_hadamard(32, signs.clone()).unwrap();
+        assert!(q.set_hadamard(48, signs.clone()).is_err());
+        let x = Array2::from_shape_fn((2, cols), |(s, c)| {
+            (s as f32 + 1.0) * ((c * 7 % 11) as f32 - 5.0)
+        });
+        let want = base.matmul(
+            &Array2::from_shape_vec(
+                (2, cols),
+                q.hadamard().unwrap().forward_rows(x.as_slice().unwrap()),
+            )
+            .unwrap(),
+        );
+        let got = q.matmul(&x);
+        for (a, b) in got.iter().zip(want.iter()) {
+            assert!((a - b).abs() <= 1e-4 * b.abs().max(1.0), "{a} vs {b}");
+        }
     }
 }
