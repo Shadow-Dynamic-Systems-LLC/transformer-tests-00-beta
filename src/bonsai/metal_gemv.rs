@@ -12,7 +12,8 @@ use metal::{
 
 use super::QuantLinear;
 
-const SOURCE: &str = r#"
+/// Quantised matvec kernels; `metal_decode` compiles them into its own library too.
+pub(super) const QMV_SOURCE: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 
@@ -128,7 +129,7 @@ impl MetalCtx {
     pub fn new() -> Result<Self, String> {
         let device = Device::system_default().ok_or("no Metal device")?;
         let lib = device
-            .new_library_with_source(SOURCE, &CompileOptions::new())
+            .new_library_with_source(QMV_SOURCE, &CompileOptions::new())
             .map_err(|e| format!("metal compile: {e}"))?;
         let pipeline = |name: &str| {
             let f = lib
@@ -235,8 +236,8 @@ impl MetalCtx {
 }
 
 pub struct GpuLinear {
-    codes: Buffer,
-    scales: Buffer,
+    pub(super) codes: Buffer,
+    pub(super) scales: Buffer,
     pub rows: usize,
     pub cols: usize,
     pub group: usize,

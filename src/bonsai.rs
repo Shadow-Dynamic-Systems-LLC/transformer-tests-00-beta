@@ -22,6 +22,8 @@ use std::path::Path;
 
 pub mod attention_ctl;
 #[cfg(target_os = "macos")]
+pub mod metal_decode;
+#[cfg(target_os = "macos")]
 pub mod metal_gemv;
 pub mod pool;
 pub mod repeat_probe;
@@ -1337,6 +1339,16 @@ impl KvCache {
         self.len += n;
     }
 
+    /// All cached keys, `[len, width]` row-major.
+    pub fn keys(&self) -> &[f32] {
+        &self.k
+    }
+
+    /// All cached values, `[len, width]` row-major.
+    pub fn values(&self) -> &[f32] {
+        &self.v
+    }
+
     pub fn key(&self, j: usize) -> &[f32] {
         &self.k[j * self.width..(j + 1) * self.width]
     }
@@ -1357,6 +1369,17 @@ pub struct BonsaiState {
     /// Attention: cached post-norm, post-RoPE K and V `[t, n_kv * head_dim]`.
     kv: Vec<KvCache>,
     pub pos: usize,
+}
+
+impl BonsaiState {
+    /// Layer `i`'s GDN state: conv inputs `[kernel-1, conv_dim]` and SSM `[hv * dk * dv]`.
+    pub fn gdn(&self, i: usize) -> Option<(&Array2<f32>, &[f32])> {
+        self.gdn[i].as_ref().map(|(c, s)| (c, s.as_slice()))
+    }
+
+    pub fn kv(&self, i: usize) -> &KvCache {
+        &self.kv[i]
+    }
 }
 
 // ---------------------------------------------------------------------------
