@@ -84,7 +84,7 @@ void qmv_body(device const uchar* codes, device const float* scales, device cons
     }
 }
 
-#define QMV(NAME, N, T)                                                                   \
+#define QMV(NAME, N, T, R)                                                                \
 kernel void NAME(device const uchar* codes [[buffer(0)]],                                 \
                  device const float* scales [[buffer(1)]],                                \
                  device const float* x [[buffer(2)]],                                     \
@@ -94,18 +94,83 @@ kernel void NAME(device const uchar* codes [[buffer(0)]],                       
                  uint lane [[thread_index_in_simdgroup]],                                 \
                  uint sg [[simdgroup_index_in_threadgroup]],                              \
                  uint sgs [[simdgroups_per_threadgroup]]) {                               \
-    const uint row0 = (tg * sgs + sg) * 4;                                                \
+    const uint row0 = (tg * sgs + sg) * R;                                                \
     if (row0 >= p.rows) return;                                                           \
-    qmv_body<N, T, 4>(codes, scales, x, y, p, row0, lane);                                \
+    qmv_body<N, T, R>(codes, scales, x, y, p, row0, lane);                                \
 }
-QMV(qmv_ternary_1, 1, true)
-QMV(qmv_ternary_2, 2, true)
-QMV(qmv_ternary_3, 3, true)
-QMV(qmv_ternary_4, 4, true)
-QMV(qmv_binary_1, 1, false)
-QMV(qmv_binary_2, 2, false)
-QMV(qmv_binary_3, 3, false)
-QMV(qmv_binary_4, 4, false)
+QMV(qmv_ternary_1, 1, true, 4)
+QMV(qmv_ternary_2, 2, true, 4)
+QMV(qmv_ternary_3, 3, true, 4)
+QMV(qmv_ternary_4, 4, true, 4)
+QMV(qmv_binary_1, 1, false, 4)
+QMV(qmv_binary_2, 2, false, 4)
+QMV(qmv_binary_3, 3, false, 4)
+QMV(qmv_binary_4, 4, false, 4)
+// Two rows per simdgroup, 16 lanes each: 1024-column multiples give every lane the same
+// number of 16-byte blocks (80 blocks of a 5120-wide row split 32 ways leave half the lanes
+// idle on the last pass). Reduction by xor-shuffles inside each 16-lane half. Scales may be
+// half (S) when every value round-trips; the arithmetic is float either way.
+template <bool TERNARY, typename S>
+void qmv16_body(device const uchar* codes, device const S* scales, device const float* x,
+                device float* y, constant Params& p, uint row, uint l) {
+    const uint wpb = TERNARY ? 64 : 128;
+    const uint bytes_per_row = p.cols / (TERNARY ? 4 : 8);
+    const uint blocks = p.cols / wpb;
+    const uint bpg = p.group / wpb;
+    const uint groups = p.cols / p.group;
+    device const float4* x4 = (device const float4*)x;
+    const uint4 sh_lo = uint4(0, 2, 4, 6);
+    const uint4 sh_b0 = uint4(0, 1, 2, 3);
+    const uint4 sh_b1 = uint4(4, 5, 6, 7);
+    const uint r = min(row, p.rows - 1);
+    device const uint4* wrow = (device const uint4*)(codes + r * bytes_per_row);
+    float acc = 0.f;
+    for (uint b = l; b < blocks; b += 16) {
+        const uint4 w = wrow[b];
+        const float s = float(scales[r * groups + b / bpg]);
+        float d = 0.f;
+        uint c4 = b * (wpb / 4);
+        for (uint q = 0; q < 4; q++) {
+            for (uint k = 0; k < 4; k++) {
+                const uint byte = (w[q] >> (8 * k)) & 0xFFu;
+                if (TERNARY) {
+                    const float4 t = float4((uint4(byte) >> sh_lo) & 3u) - 1.f;
+                    d += dot(t, x4[c4]);
+                    c4 += 1;
+                } else {
+                    const float4 t0 = float4((uint4(byte) >> sh_b0) & 1u) * 2.f - 1.f;
+                    const float4 t1 = float4((uint4(byte) >> sh_b1) & 1u) * 2.f - 1.f;
+                    d += dot(t0, x4[c4]) + dot(t1, x4[c4 + 1]);
+                    c4 += 2;
+                }
+            }
+        }
+        acc += s * d;
+    }
+    acc += simd_shuffle_xor(acc, 8);
+    acc += simd_shuffle_xor(acc, 4);
+    acc += simd_shuffle_xor(acc, 2);
+    acc += simd_shuffle_xor(acc, 1);
+    if (l == 0 && row < p.rows) y[row] = acc;
+}
+
+#define QMV16(NAME, T, S)                                                                 \
+kernel void NAME(device const uchar* codes [[buffer(0)]],                                 \
+                 device const S* scales [[buffer(1)]],                                    \
+                 device const float* x [[buffer(2)]],                                     \
+                 device float* y [[buffer(3)]],                                           \
+                 constant Params& p [[buffer(4)]],                                        \
+                 uint tg [[threadgroup_position_in_grid]],                                \
+                 uint lane [[thread_index_in_simdgroup]],                                 \
+                 uint sg [[simdgroup_index_in_threadgroup]],                              \
+                 uint sgs [[simdgroups_per_threadgroup]]) {                               \
+    const uint row = (tg * sgs + sg) * 2 + lane / 16;                                     \
+    qmv16_body<T, S>(codes, scales, x, y, p, row, lane % 16);                             \
+}
+QMV16(qmv16_ternary, true, float)
+QMV16(qmv16_binary, false, float)
+QMV16(qmv16_ternary_h, true, half)
+QMV16(qmv16_binary_h, false, half)
 "#;
 
 #[repr(C)]
@@ -176,6 +241,7 @@ impl MetalCtx {
         GpuLinear {
             codes,
             scales,
+            scales_half: false,
             rows: q.rows,
             cols: q.cols,
             group: q.group,
@@ -237,7 +303,9 @@ impl MetalCtx {
 
 pub struct GpuLinear {
     pub(super) codes: Buffer,
+    /// f32, or f16 bits when `scales_half`.
     pub(super) scales: Buffer,
+    pub(super) scales_half: bool,
     pub rows: usize,
     pub cols: usize,
     pub group: usize,
