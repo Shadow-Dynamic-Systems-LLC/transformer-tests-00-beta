@@ -30,6 +30,18 @@ benchmarks) runs in the same engine: `experiments/bonsai/Ternary-Bonsai-2-27B-ml
   19.8. Per step: rotation 1.5 ms, dense control projections 0.8 ms (was 9.5 ms through
   ndarray `dot`). `bonsai_generate --int8` answers correctly (thinking off via the new
   template's `enable_thinking`; the template also takes `reasoning_effort` medium/xhigh).
+- **Decode streaming diagnosis (2026-09-24, M5 Pro 6P+12E, Bonsai 2 pack)**: the int8
+  kernel is NEON-ALU-bound per core, not DRAM-bound. `bonsai_gemv_bench --int8`: 1 thread
+  23 GB/s, 6 threads 109, 12 threads 193, 18 threads 213–220 — throughput follows core count
+  up to the DRAM ceiling (`--membw` 244). The decode access pattern itself (pool row chunks
+  over packed codes, new `--stream` mode) tops out at 214 GB/s with 64-row chunks and 231
+  with 128; the real decode kernel streams ~177 GB/s (7.2 GB of codes + f32 scales per
+  token in ~41 ms). Both ceilings put the CPU path at ≈24–25 tok/s; MLX's Metal path does
+  32.9 on Bonsai 1 because the GPU streams at ~240 GB/s with negligible expansion cost.
+  Landed: `QuantLinear::matmul_many` (gate|up, q|k|v, qkv|z rotated and int8-prepared once,
+  one pool dispatch over all rows) and default `BONSAI_MIN_ROWS` 64 → 128. Repeat-mode
+  decode (`--repeat 3 --warmup 2`): 18.2–18.5 → **19.6 tok/s** (Bonsai 2); Bonsai 1 19.0;
+  `BONSAI_THREADS=12` is within noise of 18. int8 parity unchanged (bit-identical logits).
 - Oracle quirks: `runtime/artifact.load_model` rejects the pack (checks `schema_version == 1`,
   pack says 2) — `vision_artifact.load_vl_model(load_processor=False)` works and needs
   `cache=lm.make_cache()` for the attention layers. No 1-bit Bonsai 2 pack exists yet.
@@ -277,11 +289,10 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
-1. **Decode matmul vs DRAM**: ~60 ms/token of matmul ≈ 110 GB/s cold vs 245 GB/s ceiling.
-   Tried: guided chunking (chunks shrink toward the tail) — no measurable gain, reverted.
-   Untried: prefetch hints, pinning pool workers to P-cores via QoS, and measuring whether
-   the remaining ~45 ms matmul is bandwidth (weights) or the 3 loads/16 weights of x8
-   hitting L1 on E-cores. KV cache is now preallocated (`KvCache`).
+1. **Metal M2** (whole token per command buffer) is the step change: the CPU int8 decode is
+   ALU-bound and already at ~80% of its streaming ceiling (see "Decode streaming diagnosis"
+   under Bonsai 2), so the remaining CPU items are ≤5% each: f16 scales in the int8 kernel
+   (−0.4 GB/token), fewer expansion ops per block, pinning pool workers to P-cores via QoS.
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
    Study this gap and larger contexts. Cold-storage load latency remains unmeasured.

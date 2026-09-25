@@ -1,6 +1,6 @@
 //! Micro-benchmark for `QuantLinear::matmul` on synthetic bit-planes at Bonsai shapes.
 //!
-//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--membw] [--pool] [--full-shapes]
+//!   cargo run --release --example bonsai_gemv_bench [-- seq] [--int8] [--membw] [--stream] [--pool] [--full-shapes]
 //!
 //! Prints ms per call and effective weight bandwidth (planes + scales) so decode
 //! `--full-shapes` projects one decode step using every projection's multiplicity.
@@ -49,6 +49,51 @@ fn membw() {
     }
 }
 
+/// Streaming-only ceiling of the decode access pattern (`--stream`): the pool reads the
+/// packed codes of a real-shape ternary matrix in row chunks (as `matmul_i8` does) and
+/// only sums them, for several chunk sizes. Compare with `--int8` GB/s: a kernel far below
+/// this is compute-bound; one at it is bandwidth-bound.
+fn stream() {
+    let pool = sds_quantization::bonsai::pool::global();
+    // Several matrices so the working set (~600 MB) defeats the caches like the model does.
+    let mats: Vec<QuantLinear> = (0..24)
+        .map(|i| synth(17408, 5120, true, 0x1234 + i))
+        .collect();
+    let bpr = mats[0].codes().len() / mats[0].rows;
+    for chunk in [16, 64, 128, 256, 1024] {
+        let t0 = Instant::now();
+        let mut total = 0u64;
+        for m in &mats {
+            let codes = m.codes();
+            let acc = std::sync::atomic::AtomicU64::new(0);
+            pool.run(m.rows, chunk, &|r0, r1| {
+                let bytes = &codes[r0 * bpr..r1 * bpr];
+                let mut s = [0u64; 4];
+                for w in bytes.chunks_exact(32) {
+                    for (k, sl) in s.iter_mut().enumerate() {
+                        *sl = sl.wrapping_add(u64::from_le_bytes(
+                            w[k * 8..k * 8 + 8].try_into().unwrap(),
+                        ));
+                    }
+                }
+                acc.fetch_add(
+                    s.iter().fold(0, |a, &b| a.wrapping_add(b)),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            });
+            total = total.wrapping_add(acc.into_inner());
+        }
+        let dt = t0.elapsed().as_secs_f64();
+        let bytes: usize = mats.iter().map(|m| m.codes().len()).sum();
+        println!(
+            "stream chunk={chunk:>4} rows: {:.1} GB/s over {} MB ({} matrices; sum {total})",
+            bytes as f64 / dt / 1e9,
+            bytes >> 20,
+            mats.len()
+        );
+    }
+}
+
 fn lcg(state: &mut u64) -> u64 {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -79,6 +124,9 @@ fn main() {
     }
     if args.iter().any(|a| a == "--pool") {
         return pool_overhead();
+    }
+    if args.iter().any(|a| a == "--stream") {
+        return stream();
     }
     let seq: usize = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
     assert!(seq > 0, "seq must be positive");

@@ -2,6 +2,10 @@
 
 **Date:** 2026-09-08 (the reference Mac, arm64, 64 GB) · **Tool:** `examples/bonsai_weight_study.rs` + `summarize.py` · **Raw results:** `results/*.csv`, `results/SUMMARY.md`
 
+**Update (2026-09-24):** PrismML shipped Bonsai 2 27B on 2026-09-17 (stronger base,
+ternary-only, blockwise Hadamard-rotated packing). See "Bonsai 2 27B (2026-09-17)" at
+the end of this report; findings 1–8 and the appendix below describe Bonsai 1 only.
+
 ## Question
 
 PrismML's Bonsai 27B ships Qwen3.6-27B in binary (`Bonsai-27B-mlx-1bit`) and ternary
@@ -281,3 +285,80 @@ cd experiments/bonsai && uv venv --python 3.12 .venv && uv pip install --python 
 .venv/bin/python ../08_bonsai_weight_study/trace_layer0.py Ternary-Bonsai-27B-mlx-2bit oracle_f32 785,6722,315,9622,374
 cd ../.. && cargo run --release --example bonsai_probe -- experiments/bonsai/Ternary-Bonsai-27B-mlx-2bit experiments/bonsai/oracle_f32 --decode 16
 ```
+
+## Bonsai 2 27B (2026-09-17)
+
+PrismML released Bonsai 2 27B on 2026-09-17, ten days after this study, on a stronger
+base: `Qwen/Qwen3.8-27B` (Bonsai 1 was Qwen3.6-27B). Ternary only — no 1-bit variant as
+of 2026-09-24. Apache 2.0. Facts below verified 2026-09-24 against the released pack;
+local copy at `experiments/bonsai/Ternary-Bonsai-2-27B-mlx-2bit`.
+
+**Packs.** `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`: 8.6 GB, 2390 tensors, split into a
+7.67 GB language model and a 0.92 GB FP16 vision tower (333 `vision_tower.*` tensors).
+`prism-ml/Ternary-Bonsai-2-27B-gguf`: PTQ1_0 (5.95 GB, dense trits), PQ2_0 (7.21 GB,
+2-bit slots), F16 (53.8 GB).
+
+**Quality.** PrismML's numbers, 14 thinking-mode benchmarks, EvalScope+vLLM on H100:
+
+| model | avg score | bits/weight | size |
+|---|---|---|---|
+| Qwen3.8-27B FP16 | 86.32 | 16 | — |
+| UD-Q4_K_XL | 85.18 | 5.2 | 17.6 GB |
+| Bonsai 2 (ternary) | 84.78 | 1.72 (true) | 8.6 GB |
+| IQ2_XXS | 72.59 | 2.8 | 9.4 GB |
+| Bonsai 1 (same 14 benchmarks, Qwen3.6 base) | 80.98 | — | — |
+
+Bonsai 2 = 98.2 % of its FP16 base at 1.72 true bits/weight. Per-category, Bonsai 2 vs.
+its FP16 base: math 96.57 vs. 97.06, coding 89.42 vs. 89.07, IFEval 91.31 vs. 91.50,
+MMLU-Redux 89.09 vs. 91.46, MuSR 70.63 vs. 79.63, vision 66.19 vs. 71.36.
+
+**Architecture unchanged.** Same config as Bonsai 1: 64 layers (48 Gated DeltaNet + 16
+full attention), hidden 5120, intermediate 17408, vocab 248320, identical
+`language_model.*` tensor names, 2-bit affine group-128 with `bias = −scale`.
+
+**Format change 1: blockwise Hadamard rotation.** Every packed matrix, including
+`embed_tokens` and `lm_head`, is now stored in a rotated basis rather than raw weight
+space: block size 1024, normalized Sylvester Walsh–Hadamard transform (scale
+`1/√1024`), with an explicit ±1 sign vector per module stored as `<name>.signs` (F32,
+length = input width). Sign vectors are identical across all modules sharing an input
+width (5120, 6144, 17408) — confirmed by hashing all 402 sign tensors in the pack. The
+runtime computes `H·(signs ⊙ x)` before each quantized matmul; embedding rows instead
+apply the inverse, `signs ⊙ (H·w)`. `config.json` declares `model_type:
+prism_hadamard_qwen35`, `schema_version: 2`, a `modules[]` list (path, block size,
+embedding flag) and `hadamard_config: hadamard.json`. Loading the pack with an ordinary
+MLX loader that skips the rotation produces wrong output silently, not an error. The
+rotation is folded into the weights offline, so it costs no extra bits — it changes what
+basis the 2-bit codes quantize, not how many of them there are.
+
+**Format change 2: dense GDN control projections.** `linear_attn.in_proj_a` /
+`in_proj_b` (`[48, 5120]` each) are stored dense in F32, not packed — Bonsai 1 packed
+these. PrismML states this is 26.2 M params (0.0976 % of the language model): the
+recurrent-state path of the linear-attention layers, plus norm weights, held at higher
+precision.
+
+**Runtime.** The MLX pack loads on stock `mlx` 0.32.0 / `mlx-lm` 0.31.3 / `mlx-vlm`
+0.6.3 via a bundled `runtime/` directory — no PrismML fork needed, unlike Bonsai 1's
+1-bit pack. Quirk: `runtime/artifact.load_model` rejects the pack (it checks
+`schema_version == 1`); `vision_artifact.load_vl_model` works. The GGUF packs still
+require PrismML's llama.cpp fork, since the Hadamard transform is not upstream.
+
+**Rust engine.** `src/bonsai.rs` (commit `5124f3b`) loads Bonsai 2. Parity against the
+pack's own MLX runtime, f32: embedding bit-exact, all 64 layers ≤ 6 × 10⁻⁵ relative,
+logits 2.3 × 10⁻⁵, identical top-5. With int8 activations: logits error 4.4 × 10⁻³
+(Bonsai 1 int8 was 1.2 × 10⁻²) — the rotation flattens activation outliers, so per-group
+int8 activation quantization loses less on the rotated basis. Decode: 19.2 tok/s vs.
+Bonsai 1's 19.8 tok/s, int8, same M5 Pro session. Oracle script:
+`experiments/08_bonsai_weight_study/dump_oracle_bonsai2.py`, dumps in
+`experiments/bonsai/oracle_bonsai2_f32`.
+
+**Hypothesis (J. Crittenden, unconfirmed).** The author suspects PrismML has a
+repeatable, LLM-driven workflow that runs quantization in iterated passes with a
+confirming eval after each pass, and that this — not a technical ceiling — is why they
+ship one compaction method (ternary, same absmean-g128 pipeline, now plus a folded-in
+Hadamard rotation) rather than several: a single method lets them iterate the same
+recipe indefinitely instead of re-deriving a new one per method. The jump from Bonsai 1
+(95 % of its base) to Bonsai 2 (98.2 % of a stronger base) in about two months is
+consistent with that but does not establish it. Evidence that would confirm it: release
+cadence (further point releases on a similar timescale), the same pipeline reappearing
+across other sizes (1.7B/4B/8B) and the vision/image models, technical detail in a
+future whitepaper, and whether PrismML ever publishes the training/eval loop itself.

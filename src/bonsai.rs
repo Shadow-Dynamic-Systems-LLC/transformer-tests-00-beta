@@ -38,8 +38,9 @@ pub fn set_int8_activations(on: bool) {
     INT8_ACTIVATIONS.store(on, Ordering::Relaxed);
 }
 
-/// Rows per pool chunk in `rows_par` (`BONSAI_MIN_ROWS`, default 64). Larger chunks give
+/// Rows per pool chunk in `rows_par` (`BONSAI_MIN_ROWS`, default 128). Larger chunks give
 /// the hardware prefetcher longer contiguous streams; smaller ones balance P/E cores better.
+/// `bonsai_gemv_bench --stream`: 64 → 214 GB/s, 128 → 231, 256 → 211 on the M5 Pro.
 fn min_rows_per_job() -> usize {
     static ROWS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *ROWS.get_or_init(|| {
@@ -47,7 +48,7 @@ fn min_rows_per_job() -> usize {
             .ok()
             .and_then(|v| v.parse().ok())
             .filter(|&n| n > 0)
-            .unwrap_or(64)
+            .unwrap_or(128)
     })
 }
 
@@ -709,6 +710,62 @@ impl QuantLinear {
         self.matmul_rotated(&self.rotate_input(x))
     }
 
+    /// [`matmul`](Self::matmul) for matrices sharing `x`'s width, rotation and packing (the
+    /// loader checks the pairs the forward relies on): the input is rotated and int8-prepared
+    /// once and all rows go out in one pool dispatch, which also balances the P/E tail.
+    pub fn matmul_many(mats: &[&QuantLinear], x: &Array2<f32>) -> Vec<Array2<f32>> {
+        let first = mats[0];
+        debug_assert!(mats.iter().all(|m| m.cols == first.cols
+            && m.group == first.group
+            && m.ternary == first.ternary
+            && m.hadamard == first.hadamard));
+        let xr = first.rotate_input(x);
+        #[cfg(target_arch = "aarch64")]
+        if int8_activations() && std::arch::is_aarch64_feature_detected!("dotprod") {
+            let _timer = ProfileTimer::new("matmul_inclusive");
+            let seq = xr.nrows();
+            let xr = xr.as_standard_layout();
+            let (x8, xsc) = first.prep_i8(xr.as_slice().unwrap(), seq);
+            let mut ys: Vec<Vec<f32>> = mats.iter().map(|m| vec![0f32; m.rows * seq]).collect();
+            let bases: Vec<usize> = ys.iter_mut().map(|v| v.as_mut_ptr() as usize).collect();
+            let starts: Vec<usize> = mats
+                .iter()
+                .scan(0, |acc, m| {
+                    let s = *acc;
+                    *acc += m.rows;
+                    Some(s)
+                })
+                .collect();
+            let total = starts.last().unwrap() + mats.last().unwrap().rows;
+            pool::global().run(total, min_rows_per_job(), &|r0, r1| {
+                let mut r = r0;
+                while r < r1 {
+                    let i = starts.partition_point(|&s| s <= r) - 1;
+                    let end = r1.min(starts[i] + mats[i].rows);
+                    for g in r..end {
+                        let lr = g - starts[i];
+                        // SAFETY: rows are claimed exactly once, so these slices are
+                        // disjoint and `ys` outlives the call.
+                        let o = unsafe {
+                            std::slice::from_raw_parts_mut(
+                                (bases[i] as *mut f32).add(lr * seq),
+                                seq,
+                            )
+                        };
+                        mats[i].row_i8(lr, &x8, &xsc, o);
+                    }
+                    r = end;
+                }
+            });
+            return ys
+                .into_iter()
+                .zip(mats)
+                .map(|(v, m)| Self::assemble(v, m.rows, seq))
+                .collect();
+        }
+        mats.iter().map(|m| m.matmul_rotated(&xr)).collect()
+    }
+
     /// [`matmul`](Self::matmul) on an input already passed through [`rotate_input`](Self::rotate_input).
     pub fn matmul_rotated(&self, x: &Array2<f32>) -> Array2<f32> {
         let _timer = ProfileTimer::new("matmul_inclusive");
@@ -749,20 +806,33 @@ impl QuantLinear {
                 }
             });
         }
+        Self::assemble(ys, self.rows, seq)
+    }
+
+    /// Row-major `[rows, seq]` partial outputs to `[seq, rows]`.
+    fn assemble(ys: Vec<f32>, rows: usize, seq: usize) -> Array2<f32> {
         let out = if seq == 1 {
             ys
         } else {
-            (0..seq * self.rows)
-                .map(|i| ys[(i % self.rows) * seq + i / self.rows])
+            (0..seq * rows)
+                .map(|i| ys[(i % rows) * seq + i / rows])
                 .collect()
         };
-        Array2::from_shape_vec((seq, self.rows), out).unwrap()
+        Array2::from_shape_vec((seq, rows), out).unwrap()
     }
 
     /// int8-activation matmul: per-group absmax quantisation of `x`, lanes permuted to
     /// the order `neon::row_dot_i8` expands codes in. Public for drift tests.
     #[cfg(target_arch = "aarch64")]
     pub fn matmul_i8(&self, xs: &[f32], seq: usize) -> Array2<f32> {
+        let (x8, xsc) = self.prep_i8(xs, seq);
+        self.rows_par(seq, |r, out| self.row_i8(r, &x8, &xsc, out))
+    }
+
+    /// Per-group absmax int8 quantisation of `xs` (`[seq, cols]`), lanes permuted to the
+    /// order `neon::row_dot_i8` expands codes in: `(x8, per-group scales)`.
+    #[cfg(target_arch = "aarch64")]
+    fn prep_i8(&self, xs: &[f32], seq: usize) -> (Vec<i8>, Vec<f32>) {
         let prep_timer = ProfileTimer::new("activation_i8_subset");
         let (cols, group, groups) = (self.cols, self.group, self.groups());
         // Table lookups emit chunk c, lane b = weight 4b + c (ternary, per 64) or
@@ -810,38 +880,43 @@ impl QuantLinear {
             prep(0, seq * groups);
         }
         drop(prep_timer);
-        let bpr = self.bytes_per_row;
-        self.rows_par(seq, |r, out| {
-            let codes = &self.codes[r * bpr..(r + 1) * bpr];
-            let scales = &self.scales[r * groups..(r + 1) * groups];
-            // SAFETY: dotprod checked by the caller; slice lengths consistent by construction.
-            let mut s0 = 0;
-            while s0 < out.len() {
-                let n = (out.len() - s0).min(4);
-                let x8 = &x8[s0 * cols..(s0 + n) * cols];
-                let xsc = &xsc[s0 * groups..(s0 + n) * groups];
-                let o = &mut out[s0..s0 + n];
-                unsafe {
-                    block_dispatch!(
-                        row_dot_i8,
-                        self.ternary,
-                        n,
-                        codes,
-                        scales,
-                        x8,
-                        xsc,
-                        group,
-                        cols,
-                        groups,
-                        o
-                    );
-                }
-                s0 += n;
-            }
-        })
+        (x8, xsc)
     }
 
-    /// `out[s] = Σ_c W[r, c] x[s, c]` for every token `s`; `xneg` must equal `-x`.
+    /// One weight row against every prepared token: `out[t] = W[r] · x8[t]`.
+    #[cfg(target_arch = "aarch64")]
+    fn row_i8(&self, r: usize, x8: &[i8], xsc: &[f32], out: &mut [f32]) {
+        let (cols, group, groups) = (self.cols, self.group, self.groups());
+        let bpr = self.bytes_per_row;
+
+        let codes = &self.codes[r * bpr..(r + 1) * bpr];
+        let scales = &self.scales[r * groups..(r + 1) * groups];
+        // SAFETY: dotprod checked by the caller; slice lengths consistent by construction.
+        let mut s0 = 0;
+        while s0 < out.len() {
+            let n = (out.len() - s0).min(4);
+            let x8 = &x8[s0 * cols..(s0 + n) * cols];
+            let xsc = &xsc[s0 * groups..(s0 + n) * groups];
+            let o = &mut out[s0..s0 + n];
+            unsafe {
+                block_dispatch!(
+                    row_dot_i8,
+                    self.ternary,
+                    n,
+                    codes,
+                    scales,
+                    x8,
+                    xsc,
+                    group,
+                    cols,
+                    groups,
+                    o
+                );
+            }
+            s0 += n;
+        }
+    }
+
     fn row_dot(&self, r: usize, x: &[f32], xneg: &[f32], out: &mut [f32]) {
         let groups = self.groups();
         let codes = &self.codes[r * self.bytes_per_row..(r + 1) * self.bytes_per_row];
@@ -1571,12 +1646,12 @@ impl BonsaiModel {
                 &layer.post_attention_layernorm,
                 self.config.rms_norm_eps,
             );
-            let normed_r = layer.gate_proj.rotate_input(&normed);
-            let mut gate = layer.gate_proj.matmul_rotated(&normed_r);
+            let mut gu = QuantLinear::matmul_many(&[&layer.gate_proj, &layer.up_proj], &normed);
+            let up = gu.pop().unwrap();
+            let mut gate = gu.pop().unwrap();
             let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             gate.mapv_inplace(silu);
             drop(elementwise_timer);
-            let up = layer.up_proj.matmul_rotated(&normed_r);
             let elementwise_timer = ProfileTimer::new("mlp_elementwise");
             let inner = gate * up;
             drop(elementwise_timer);
@@ -1631,9 +1706,9 @@ impl BonsaiModel {
         let conv_dim = cfg.conv_dim();
         let k_size = cfg.linear_conv_kernel_dim;
 
-        let xr = g.in_proj_qkv.rotate_input(x);
-        let qkv = g.in_proj_qkv.matmul_rotated(&xr); // [seq, conv_dim]
-        let z = g.in_proj_z.matmul_rotated(&xr); // [seq, value_dim]
+        let mut qz = QuantLinear::matmul_many(&[&g.in_proj_qkv, &g.in_proj_z], x);
+        let z = qz.pop().unwrap(); // [seq, value_dim]
+        let qkv = qz.pop().unwrap(); // [seq, conv_dim]
         let b = g.in_proj_b.matmul(x); // [seq, hv]
         let a = g.in_proj_a.matmul(x); // [seq, hv]
         if let Some(tr) = trace.as_mut() {
@@ -1828,10 +1903,10 @@ impl BonsaiModel {
             .map(|i| 1.0 / cfg.rope_theta.powf(2.0 * i as f32 / rot as f32))
             .collect();
 
-        let xr = a.q_proj.rotate_input(x);
-        let qg = a.q_proj.matmul_rotated(&xr); // [seq, nh * 2hd] = per head [q | gate]
-        let k_raw = a.k_proj.matmul_rotated(&xr); // [seq, nkv * hd]
-        let v_new = a.v_proj.matmul_rotated(&xr);
+        let mut qkv = QuantLinear::matmul_many(&[&a.q_proj, &a.k_proj, &a.v_proj], x);
+        let v_new = qkv.pop().unwrap();
+        let k_raw = qkv.pop().unwrap(); // [seq, nkv * hd]
+        let qg = qkv.pop().unwrap(); // [seq, nh * 2hd] = per head [q | gate]
 
         let attention_timer = ProfileTimer::new("attention_core_and_cache");
         let mut q = Array2::zeros((seq, nh * hd));
