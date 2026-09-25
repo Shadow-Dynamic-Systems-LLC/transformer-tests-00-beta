@@ -1,8 +1,13 @@
 //! Greedy text generation from a Bonsai MLX pack.
 //!
 //!   cargo run --release --example bonsai_generate -- PACK_DIR [--prompt TEXT] [--max-tokens N]
-//!       [--int8] [--think] [--raw] [--profile]
+//!       [--int8] [--metal] [--think] [--raw] [--profile]
 //!       [--chunks a,b,c,...] [--mass-out FILE] [--da] [--hide a-b,...] [--block N]
+//!
+//! `--metal` (macOS): CPU prefill, then the whole-token Metal decoder (`GpuDecoder`)
+//! seeded with the prefill state; needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
+//! when `xcode-select` points at the command-line tools. Not combinable with the
+//! attention-control surfaces (`--da`, `--hide`, `--mass-out`).
 //!
 //! Declarative-attention surfaces: `--chunks` gives context chunk boundaries as token
 //! positions (chunk i = [p_i, p_{i+1})); `--mass-out` writes per-step, per-layer,
@@ -43,10 +48,11 @@ fn render_prompt(
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = PathBuf::from(args.first().ok_or("usage: bonsai_generate PACK_DIR [--prompt TEXT] [--max-tokens N] [--int8] [--think] [--raw] [--profile] [--chunks a,b,..] [--mass-out FILE] [--da] [--hide a-b,..]")?);
+    let dir = PathBuf::from(args.first().ok_or("usage: bonsai_generate PACK_DIR [--prompt TEXT] [--max-tokens N] [--int8] [--metal] [--think] [--raw] [--profile] [--chunks a,b,..] [--mass-out FILE] [--da] [--hide a-b,..]")?);
     let mut prompt = "What is the capital of France? Answer in one sentence.".to_string();
     let mut max_tokens = 64usize;
     let (mut think, mut raw, mut profile, mut da) = (false, false, false, false);
+    let mut metal = false;
     let mut chunks: Vec<(usize, usize)> = Vec::new();
     let mut mass_out: Option<PathBuf> = None;
     let mut hide: Vec<(usize, usize)> = Vec::new();
@@ -62,6 +68,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 i += 1;
             }
             "--int8" => set_int8_activations(true),
+            "--metal" => metal = true,
             "--think" => think = true,
             "--raw" => raw = true,
             "--profile" => profile = true,
@@ -111,6 +118,12 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if da && chunks.is_empty() {
         return Err("--da needs --chunks".into());
     }
+    if metal && (da || !hide.is_empty() || mass_out.is_some()) {
+        return Err("--metal cannot be combined with --da/--hide/--mass-out".into());
+    }
+    if metal && !cfg!(target_os = "macos") {
+        return Err("--metal needs macOS".into());
+    }
     attention_ctl::set_hidden(hide.clone());
     let t0 = Instant::now();
     let model = BonsaiModel::load(&dir, None)?;
@@ -148,6 +161,24 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         );
         argmax(logits.row(0).as_slice().unwrap())
     };
+    #[cfg(target_os = "macos")]
+    let mut gpu = if metal {
+        let t = Instant::now();
+        let mut g = sds_quantization::bonsai::metal_decode::GpuDecoder::new(
+            &model,
+            (ids.len() + max_tokens + 8).min(4096),
+        )?;
+        g.load_state(&state)?;
+        eprintln!(
+            "Metal decoder on {} ready in {:.1}s ({:.2} GB packed weights/token)",
+            g.device_name(),
+            t.elapsed().as_secs_f32(),
+            g.weight_bytes() as f64 / 1e9
+        );
+        Some(g)
+    } else {
+        None
+    };
     let t = Instant::now();
     if profile {
         start_profile();
@@ -183,6 +214,11 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             write!(out, "{}", &s[printed..])?;
             out.flush()?;
             printed = s.len();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(g) = gpu.as_mut() {
+            next = argmax(g.step(next)?);
+            continue;
         }
         let logits = model.forward_logits(&[next], &mut state)?;
         next = argmax(logits.row(0).as_slice().unwrap());

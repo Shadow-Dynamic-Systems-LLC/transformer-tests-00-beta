@@ -3,6 +3,35 @@
 Last verified: 2026-09-09 on the reference Mac (`the reference Mac`, Apple arm64, 64 GB).
 Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushed).
 
+## Metal M2: whole-token GPU decode (2026-09-24)
+
+`src/bonsai/metal_decode.rs` (`GpuDecoder`) runs a decode token as one command buffer:
+embedding gather (+ inverse Hadamard) → 64 layers → LM head, ~580 serial dispatches, logits
+read back. f32 activations; state (GDN conv/SSM, KV cache ≤ 4096 positions) lives on the GPU
+and `load_state` seeds it from a CPU prefill. `examples/bonsai_metal_probe.rs` is the parity
++ throughput harness; `bonsai_generate --metal` is CPU prefill + GPU decode. Both need
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (runtime MSL compile).
+
+- **Parity** (Bonsai 2 pack vs the mlx f32 oracle, prompt tokens fed one at a time from
+  empty state): every layer ≤1.1e-4 rel, logits 2–3e-5, identical top-5, 24/24 greedy
+  tokens equal to the CPU f32 path. Fast-math is off (`set_fast_math_enabled(false)`).
+- **Speed (M5 Pro)**: **29.7 tok/s, 33.7 ms/token** — CPU int8 19.6, PrismML's own MLX
+  pack runtime 22.3 on the same pack/prompt (its Bonsai 1 mlx-lm path was 32.9). Non-matvec
+  work is 3.9 ms/token (`BONSAI_GPU_SKIP=qmv` ablation); the matvec streams 6.8 GB
+  (codes + f16 scales) in ~30 ms ≈ 230 GB/s against a ~264 GB/s GPU DRAM ceiling.
+- What mattered, in order: (1) `qmv16`: 2 rows per simdgroup, 16 lanes each — 5120-wide
+  rows have 80 blocks, so 32-lane striding idles half the lanes on the last pass; R=4 rows
+  per simdgroup (M1) was *slower* than R=2/R=1 — occupancy beats activation reuse here
+  (22.1 → 26.4 tok/s). (2) merged matrices sharing an input (gate|up, q|k|v, qkv|z, a|b)
+  and fused `resid_norm_rot` (residual add + RMSNorm + rotate, residual ping-pongs between
+  two buffers so each 1024-block threadgroup can reduce the whole row) and `silu_mul_rot`:
+  dispatches ~1240 → ~580 (→ 28.1). (3) GDN recurrence split 4× over dk (512 threads/head)
+  and 4-simdgroup dense control projections (→ 29.7). f16 scales cut bytes 5.5% but gave
+  no measurable time. Threadgroups per qmv (2/4/8/16 simdgroups) make no difference.
+- Not done: fp16 activations for the matvec (halves x traffic; MLX does this), GPU prefill
+  (prompt tokens currently go through `step` one at a time at decode speed, or through the
+  CPU prefill + `load_state`), fusing conv+l2norm, kv_len > 4096 (threadgroup score buffer).
+
 ## Bonsai 2 27B (2026-09-24)
 
 PrismML's Bonsai 2 (base Qwen3.8-27B, 84.78 vs Bonsai 1's 80.98 on the same 14 thinking
@@ -289,10 +318,11 @@ score row, without changing tensors or weights. See
 `experiments/08_bonsai_weight_study/REPEAT_PROBE.md`; detection overhead is included
 in probe timing, so omit this flag for throughput studies.
 
-1. **Metal M2** (whole token per command buffer) is the step change: the CPU int8 decode is
-   ALU-bound and already at ~80% of its streaming ceiling (see "Decode streaming diagnosis"
-   under Bonsai 2), so the remaining CPU items are ≤5% each: f16 scales in the int8 kernel
-   (−0.4 GB/token), fewer expansion ops per block, pinning pool workers to P-cores via QoS.
+1. **Metal M2 is done (29.7 tok/s)**; see "Metal M2" above. Next on the GPU: fp16
+   activations in `qmv16`, GPU prefill (batched matvec N>1 exists in M1's `qmv_body`),
+   conv+l2norm fusion, longer contexts. The CPU int8 decode is ALU-bound at ~80% of its
+   streaming ceiling (see "Decode streaming diagnosis" under Bonsai 2); its remaining items
+   are ≤5% each.
 2. **Real per-shape matmul/cache costs**: full-shape int8 microbench projects 115.5 ms/step;
    real matmuls take 123.2 ms in the short-context profile, plus ~14.1 ms other work.
    Study this gap and larger contexts. Cold-storage load latency remains unmeasured.
