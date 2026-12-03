@@ -1,0 +1,373 @@
+{
+  "model_name": "tinyllama (huggingface)",
+  "model_config": {
+    "hf_name": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+    "d_model": 2048,
+    "n_layers": 22,
+    "n_heads": 32,
+    "n_kv_heads": 4,
+    "intermediate_size": 5632,
+    "vocab_size": 32000,
+    "max_seq_len": 2048,
+    "rope_theta": 10000.0,
+    "norm_type": "rmsnorm",
+    "activation": "silu"
+  },
+  "timestamp": "2026-01-14T20:55:18.911248",
+  "summary": {
+    "total_prompts": 24,
+    "total_passed": 14,
+    "overall_accuracy": 0.5833333333333334,
+    "total_time_seconds": 392.681987285614,
+    "avg_tokens_per_second": 4.018518931585866
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 2,
+      "accuracy": 0.25,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 1
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "coding": {
+      "total": 8,
+      "passed": 5,
+      "accuracy": 0.625,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "fiction": {
+      "total": 8,
+      "passed": 7,
+      "accuracy": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "Yes, 7 + 5 is 12.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 12",
+      "tokens_generated": 13,
+      "time_seconds": 3.243734836578369,
+      "tokens_per_second": 4.007725863841866
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "Yes, 15 - 8 is equal to 17.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 16,
+      "time_seconds": 3.858333110809326,
+      "tokens_per_second": 4.146868489704827
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "Yes, 6 times 9 is 48.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b54\\b",
+      "tokens_generated": 13,
+      "time_seconds": 3.2225801944732666,
+      "tokens_per_second": 4.034034598206442
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "A train traveling at 60 miles per hour travels at a speed of 60 miles per hour in 2.5 hours.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 31,
+      "time_seconds": 7.9839699268341064,
+      "tokens_per_second": 3.8827801562489688
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "Yes, here's a solution:\n\n25% of 80 is:\n25% * 80 = 160\n80 - 160 = 60\n60 / 25 = 2.5\n2.5 * 80 = 180\n\nSo, the answer is:\n25% of 80 is 180.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b20\\b",
+      "tokens_generated": 92,
+      "time_seconds": 23.083809852600098,
+      "tokens_per_second": 3.9854772928497924
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "If x + 5 = 12, x is equal to 1.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 18,
+      "time_seconds": 4.522869110107422,
+      "tokens_per_second": 3.979774687658933
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "To find the area of a rectangle, we can use the formula:\n\nArea = Perimeter \u00d7 Width\n\nHere, the perimeter of the rectangle is 24, and the width is 4. Therefore, the area of the rectangle is:\n\nArea = 24 \u00d7 4 = 120\n\nTherefore, the area of the rectangle is 120.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 86,
+      "time_seconds": 21.150118112564087,
+      "tokens_per_second": 4.066171145820329
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "Yes, the sum of the first 10 positive integers is 55.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 55",
+      "tokens_generated": 18,
+      "time_seconds": 4.917104005813599,
+      "tokens_per_second": 3.6606913294325705
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Basic function definition",
+      "prompt": "Write a Python function that returns the string 'hello world'.",
+      "response": "```python\ndef hello_world():\n    return \"hello world\"\n\nprint(hello_world())\n```\n\nThis code defines a function `hello_world()` that returns the string `'hello world'`. You can call this function with `print(hello_world())` to see the output.",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+.*:.*return.*['\\\"]hello world['\\\"]",
+      "tokens_generated": 67,
+      "time_seconds": 15.892184972763062,
+      "tokens_per_second": 4.215908644080625
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Print statement",
+      "prompt": "How do you print 'Hello' in Python?",
+      "response": "Sure, in Python, you can print 'Hello' using the print() function. Here's an example:\n\n```python\nprint(\"Hello\")\n```\n\nThis will print 'Hello' to the console.",
+      "passed": true,
+      "validation_reason": "Pattern matched: print(\"Hello\")",
+      "tokens_generated": 48,
+      "time_seconds": 11.68437385559082,
+      "tokens_per_second": 4.108050683180822
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "List length",
+      "prompt": "What does 'len([1,2,3])' return in Python?",
+      "response": "The expression `len([1,2,3])` in Python returns the length of the list `[[1,2,3]]` which is 3.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 3",
+      "tokens_generated": 36,
+      "time_seconds": 8.991901159286499,
+      "tokens_per_second": 4.003602726751566
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Modulo operator usage",
+      "prompt": "Write a Python function to check if a number is even.",
+      "response": "```python\ndef is_even(num):\n    return num % 2 == 0\n```\n\nExample usage:\n\n```python\n>>> is_even(1)\nTrue\n>>> is_even(3)\nFalse\n>>> is_even(7)\nTrue\n>>> is_even(9)\nFalse\n```",
+      "passed": false,
+      "validation_reason": "Pattern not found: def.*:.*%\\s*2.*==\\s*0|def.*:.*return.*%.*2",
+      "tokens_generated": 79,
+      "time_seconds": 19.538434743881226,
+      "tokens_per_second": 4.043312631516715
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "For loop with range",
+      "prompt": "Write a for loop in Python that prints numbers 1 to 5.",
+      "response": "```python\nfor I in range(6):\n    print(i)\n```\n\nExplanation:\n\nIn the above code, we create a loop that iterates from 1 to 5 (i.e., 6 numbers). We use the `range()` function to generate a list of numbers from 1 to 5. We then print each number using the `print()` function.",
+      "passed": true,
+      "validation_reason": "Pattern matched: for I in range(",
+      "tokens_generated": 87,
+      "time_seconds": 21.025316953659058,
+      "tokens_per_second": 4.1378686557616575
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Algorithm complexity",
+      "prompt": "What is the time complexity of binary search?",
+      "response": "Binary search is a simple search algorithm that can be implemented with a worst-case time complexity of O(log n) in the worst case. However, it has a good average case time complexity of O(log n), making it a popular choice for efficient search in sorted arrays.",
+      "passed": true,
+      "validation_reason": "Pattern matched: O(log n)",
+      "tokens_generated": 58,
+      "time_seconds": 14.218646764755249,
+      "tokens_per_second": 4.07915049579603
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Recursive factorial",
+      "prompt": "Write a Python function to compute the factorial of n recursively.",
+      "response": "```python\ndef factorial(n):\n    if n == 0:\n        return 1\n    return n * factorial(n-1)\n```\n\nExplanation:\n\n- `factorial(n)` is the recursive function that computes the factorial of `n`.\n- `n` is the current number being computed.\n- `0` is the base case, where `n` is 0.\n- `1",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+\\s*\\(\\s*n\\s*\\).*:.*if.*return.*\\*.*\\w+\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 24.628613233566284,
+      "tokens_per_second": 4.060317933926958
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Closure concept",
+      "prompt": "Explain what a closure is in programming.",
+      "response": "A closure is a function in a programming language that can be used to capture a part of the execution environment of a function. It allows you to pass information about the current state of the function to another part of your program.\n\nIn Python, a closure is created by using the lambda function. Here's an example:\n\n```python\ndef square(x):\n    return x ** 2\n\n# Define a closure\nsquare_closure = lambda x: x **",
+      "passed": true,
+      "validation_reason": "Found expected words: ['function']",
+      "tokens_generated": 100,
+      "time_seconds": 27.012052536010742,
+      "tokens_per_second": 3.7020511442692623
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Story continuation",
+      "prompt": "Complete this story opening: 'Once upon a time, there was a brave knight who'",
+      "response": "Once upon a time, there was a brave knight who set out on a perilous quest. He had been summoned by a mysterious woman who called herself the Lady of the Lake. She had appeared to him in a dream and offered him the chance to find a magical sword that would grant him great power.\nThe Lady of the Lake told him that the sword was guarded by an evil sorceress who lived deep in the dark forests. The knight knew",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 24.25304126739502,
+      "tokens_per_second": 4.12319423768254
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Simple description",
+      "prompt": "Describe a cat in three sentences.",
+      "response": "A cat is a small, furry animal with sharp eyesight and keen hearing. It is a social and curious creature that enjoys exploring its surroundings, sleeping, and playing with its human companions. Its tail is a prominent feature, which helps it to keep its balance and maintain its balance while running or climbing.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['cat', 'fur', 'tail', 'eye', 'small']",
+      "tokens_generated": 70,
+      "time_seconds": 16.639894008636475,
+      "tokens_per_second": 4.2067575649020625
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Weather description",
+      "prompt": "Write a sentence about a rainy day.",
+      "response": "A rainy day is a perfect time for staying indoors and watching a good movie.\n\nExample: The rain outside was like a blanket, and I stayed cozy inside, watching a good movie.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['rain']",
+      "tokens_generated": 46,
+      "time_seconds": 11.076953649520874,
+      "tokens_per_second": 4.1527663160339845
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Dialogue writing",
+      "prompt": "Write a short dialogue between a teacher and a student about homework.",
+      "response": "Teacher: Good morning, John. How was your night sleep?\n\nStudent: It was good, sir. I had a good sleep.\n\nTeacher: That's great. Now, John, I have a few homework assignments for you. Can you complete them today?\n\nStudent: Sure, sir. I will try my best to complete them.\n\nTeacher: Great, John. You're doing great. But remember,",
+      "passed": false,
+      "validation_reason": "Pattern not found: [\"\\'].*[\"\\']",
+      "tokens_generated": 100,
+      "time_seconds": 24.67337441444397,
+      "tokens_per_second": 4.05295191165499
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Atmospheric description",
+      "prompt": "Describe a haunted house at midnight.",
+      "response": "As you step into the dimly lit hallway of the haunted house, you feel a cold shiver run down your spine. The air is thick with an eerie silence that seems to stretch on forever. The only sound you can hear is your own footsteps echoing off the walls.\n\nThe house itself is a sight to behold. The facade is ornate, with twisted spires and gargoyles that seem to be watching you from the windows.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['old', 'cold']",
+      "tokens_generated": 100,
+      "time_seconds": 24.09530472755432,
+      "tokens_per_second": 4.150186151646567
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Hook writing",
+      "prompt": "Write the opening line of a mystery novel.",
+      "response": "The smell of freshly baked bread wafted through the open door, as Detective Johnathan Jones stepped into the coffee shop. The warm scent of freshly brewed coffee mixed with the scent of freshly baked bread. The smell of the bakery was comforting and inviting, making Johnathan feel at home.\n\nAs he approached the counter, he noticed the freshly baked bread, and his eyes widened in surprise",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 25.703402280807495,
+      "tokens_per_second": 3.890535537183306
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Twist ending story",
+      "prompt": "Write a short story (3-5 sentences) with a twist ending.",
+      "response": "Samantha had always been a bit of a rebel. She was a successful businesswoman, but deep down, she knew that her life was missing something. She had always yearned for a deeper connection with the people around her, but it seemed like fate had other plans.\n\nOne day, Samantha's best friend, Sarah, invited her to a small, intimate dinner party at her home. The invitation was a surprise, but Samantha couldn",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 26.514240980148315,
+      "tokens_per_second": 3.7715580874018526
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Perspective shift",
+      "prompt": "Describe a scene from the perspective of an inanimate object.",
+      "response": "I stand here, surrounded by the chaos of a busy street. The bustling traffic, the honking cars, and the cacophony of sounds blend together into a dizzying din. My eyes are trained on the pedestrians, who are hurrying towards their destinations, their faces expressionless.\n\nBut I am not a human being. I am a box, a shipping container, a warehouse, a factory, a",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 24.75173258781433,
+      "tokens_per_second": 4.040121217584242
+    }
+  ]
+}

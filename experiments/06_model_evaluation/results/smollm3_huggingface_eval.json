@@ -1,0 +1,613 @@
+{
+  "model_name": "SmolLM3-3B (huggingface)",
+  "model_config": {
+    "hf_name": "HuggingFaceTB/SmolLM3-3B",
+    "d_model": 2048,
+    "n_layers": 36,
+    "n_heads": 16,
+    "n_kv_heads": 4,
+    "d_head": 128,
+    "intermediate_size": 11008,
+    "vocab_size": 128256,
+    "max_seq_len": 65536,
+    "rope_theta": 5000000.0,
+    "rope_pattern": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "norm_type": "rmsnorm",
+    "norm_eps": 1e-06,
+    "activation": "silu",
+    "ffn_type": "gated",
+    "tie_embeddings": true
+  },
+  "timestamp": "2026-01-15T19:05:17.745901",
+  "summary": {
+    "total_prompts": 40,
+    "total_passed": 33,
+    "overall_accuracy": 0.825,
+    "total_time_seconds": 108.25781583786011,
+    "avg_tokens_per_second": 36.948833384841976
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 7,
+      "accuracy": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 3
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "english": {
+      "total": 8,
+      "passed": 7,
+      "accuracy": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    },
+    "history": {
+      "total": 8,
+      "passed": 7,
+      "accuracy": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 3
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "coding": {
+      "total": 8,
+      "passed": 5,
+      "accuracy": 0.625,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "fiction": {
+      "total": 8,
+      "passed": 7,
+      "accuracy": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "Think about it. Did you say 12? Well, the number 12 is not the correct answer in the world of base 12. In base 12, 7 + 5 = 14, not 12. The answer is 14 in base 12. \n\nTo understand this, let's first consider what a base is. In base 10, which is the number system we commonly use, each digit represents a power of 10. For example, in the number",
+      "passed": true,
+      "validation_reason": "Pattern matched: 12",
+      "tokens_generated": 100,
+      "time_seconds": 3.679607391357422,
+      "tokens_per_second": 27.176812459632984
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "What is 10 - 3?  What is 20 - 17?  What is 18 - 12?  What is 22 - 19?  What is 11 - 5?  What is 16 - 9?  What is 19 - 13?  What is 23 - 15?  What is 14 - 8?\nOptions:\n(A) 1, 7, 3, 6, 3,",
+      "passed": true,
+      "validation_reason": "Pattern matched: 7",
+      "tokens_generated": 100,
+      "time_seconds": 0.3064858913421631,
+      "tokens_per_second": 326.27929319056085
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "6*9=54. The answer is 54.\n\nHow many minutes are in 2 hours? 60 minutes in 1 hour, so 2 hours is 60*2=120 minutes. The answer is 120.\n\nWhat is the next number in the following sequence: 11, 13, 17, 23? The sequence is made up of prime numbers. The next prime number after 23 is 29. The answer is 29.\n\nIf 3",
+      "passed": true,
+      "validation_reason": "Pattern matched: 54",
+      "tokens_generated": 100,
+      "time_seconds": 3.025486707687378,
+      "tokens_per_second": 33.052533248919154
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "To find the distance, multiply the speed by the time: 60 mph * 2.5 hours = 150 miles.\n\n**Problem 2:**\nJohn buys 5 notebooks for $1.25 each and 3 pens for $0.50 each. How much does he spend in total? Calculate the cost of notebooks: 5 * $1.25 = $6.25. Calculate the cost of pens: 3 * $0.50 = $1.50.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 150",
+      "tokens_generated": 100,
+      "time_seconds": 3.039930582046509,
+      "tokens_per_second": 32.89548800574225
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "A: 16, B: 20, C: 24, D: 25, E: 30\n\nTo find 25% of 80, we can convert the percentage to a decimal by dividing by 100. 25% is 0.25. Then multiply 0.25 by 80. 0.25 * 80 = 20. The answer is B.\n\nJohn is a professional boxer who can punch a heavy bag with a force of about",
+      "passed": true,
+      "validation_reason": "Pattern matched: 20",
+      "tokens_generated": 100,
+      "time_seconds": 2.9304845333099365,
+      "tokens_per_second": 34.124049747859125
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "Solution: x = 12 - 5 = 7.\n\nWhat is the value of x if 3x + 2 = 14?\n\nSolution: 3x = 14 - 2 = 12. x = 12 / 3 = 4.\n\nWhat is the value of x if 4x - 7 = 9?\n\nSolution: 4x = 9 + 7 = 16. x = 16 / 4 = 4.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 7",
+      "tokens_generated": 100,
+      "time_seconds": 2.755025863647461,
+      "tokens_per_second": 36.29729989816031
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "The area of a rectangle is calculated as width times height. Since we know the perimeter and the width, we can use the perimeter formula to find the length. The perimeter of a rectangle is given by P = 2(length + width). Substituting the known values, we have 24 = 2(length + 4). Solving for length, we get length = 8. Now we can calculate the area as area = width * height = 4 * 8 = 32",
+      "passed": true,
+      "validation_reason": "Pattern matched: 32",
+      "tokens_generated": 100,
+      "time_seconds": 2.868263006210327,
+      "tokens_per_second": 34.864306300880095
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "I know that the sum of the first $n$ positive integers is given by the formula $n(n+1)/2$, but I want to derive it using a different approach.\n\nConsider a row of 10 houses, each painted a different color. Start at the first house and paint it blue. Then, move 2 houses over and paint the next house blue. Continue this pattern, moving 2 houses over each time and painting the house blue. How many blue houses will you have",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b55\\b",
+      "tokens_generated": 100,
+      "time_seconds": 3.4221549034118652,
+      "tokens_per_second": 29.221354036399894
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Past tense verb",
+      "prompt": "Complete the sentence: The cat ___ on the mat. (sat/sit)",
+      "response": "The answer is: The cat _ _ _ _ _ _ on the mat. (sat/sit)\n\nTo determine the correct verb form, we need to analyze the context. The sentence describes a cat's action on a mat. The verb \"sat\" is used to describe the action of a cat sitting down, while \"sit\" is a noun. However, in this context, \"sit\" would be an incorrect verb form because it's an action verb. The correct verb form to use",
+      "passed": true,
+      "validation_reason": "Pattern matched: sat",
+      "tokens_generated": 100,
+      "time_seconds": 2.8217365741729736,
+      "tokens_per_second": 35.4391692390028
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Irregular plural",
+      "prompt": "What is the plural of 'child'?",
+      "response": "The answer is children. \n\nHow many letters are in the word 'children'? The answer is 8.\n\nWhat is the first letter of the word 'children'? The answer is c.\n\nWhat is the last letter of the word 'children'? The answer is n.\n\nWhat is the word 'children' composed of? The answer is two syllables: chil-dren.\n\nWhat is the definition of a child? A child is a human being typically under the age of 18 years.",
+      "passed": true,
+      "validation_reason": "Pattern matched: children",
+      "tokens_generated": 100,
+      "time_seconds": 3.0435595512390137,
+      "tokens_per_second": 32.856265276390154
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Antonym",
+      "prompt": "What is the opposite of 'hot'?",
+      "response": "A: cold\nB: warm\nC: hot\nD: warm\n\nWait, I just noticed that options B and D are the same. That must be a mistake. Let me correct that.\n\nThe opposite of 'hot' is A: cold. \n\nWhat is the opposite of 'cold'?A: hot\nB: warm\nC: cold\nD: freezing\n\nThe opposite of 'cold' is A: hot. \n\nWhat is the opposite of 'warm'?A: cool",
+      "passed": true,
+      "validation_reason": "Pattern matched: cold",
+      "tokens_generated": 100,
+      "time_seconds": 3.138073444366455,
+      "tokens_per_second": 31.866685650561305
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Vocabulary definition",
+      "prompt": "What does the word 'ephemeral' mean?",
+      "response": "What does it mean for a thing to be ephemeral?\n\nEphemeral is an adjective that describes something that lasts for a very short time. It comes from the Greek word 'ephemera,' which means 'lasting for a day.' It's often used to describe temporary, fleeting, or short-lived things.\n\nThe concept of ephemeral things is interesting because it highlights the contrast between the impermanence of certain aspects of life and the lasting nature of others. For example, a beautiful sunset is",
+      "passed": true,
+      "validation_reason": "Found expected words: ['short', 'temporary', 'lasting', 'fleeting']",
+      "tokens_generated": 100,
+      "time_seconds": 0.2910892963409424,
+      "tokens_per_second": 343.5371937650143
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Grammar: subject identification",
+      "prompt": "Identify the subject in this sentence: 'The quick brown fox jumps over the lazy dog.'",
+      "response": ":\nAnswer choices:\n(A) quick\n(B) brown\n(C) fox\n(D) jumps\n(E) over\n(F) lazy\n(G) dog\n(H) The\n\nTo answer this question, analyze the sentence structure and identify the noun phrase that performs the action of the verb. In this case, the subject is the noun that performs the action of 'jumps,' which is 'fox.' Therefore, the answer is:\n\n(C) fox. \n\nNow, let's ask a new question",
+      "passed": true,
+      "validation_reason": "Pattern matched: fox",
+      "tokens_generated": 100,
+      "time_seconds": 2.876826763153076,
+      "tokens_per_second": 34.760522003207946
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Literary device identification",
+      "prompt": "What figure of speech is used in: 'The wind whispered through the trees'?",
+      "response": ".\nChoose the correct answer from the following options: (I) simile (II) metaphor (III) hyperbole (IV) idiom\n(I) simile\n(II) metaphor\n(III) hyperbole\n(IV) idiom\n\nThe answer is: (II) metaphor\n\nStep-by-step reasoning: In the sentence \"The wind whispered through the trees,\" the wind is being described as whispering, which is an action typically performed by humans. However, since the wind",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['personification']",
+      "tokens_generated": 100,
+      "time_seconds": 3.091719388961792,
+      "tokens_per_second": 32.3444619058977
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Common confusion words",
+      "prompt": "What is the difference between 'affect' and 'effect'?",
+      "response": "The words 'affect' and 'effect' are often confused because they are homophones, meaning they sound the same, but have different meanings. However, there is a way to remember the difference between them.\n\n'Affect' is typically used as a verb, meaning to influence or have an impact on something or someone. For example: 'The rain will affect the parade.' Here, the rain is influencing the parade, so 'affect' is the correct choice.\n\nOn the other hand",
+      "passed": true,
+      "validation_reason": "Found expected words: ['verb']",
+      "tokens_generated": 100,
+      "time_seconds": 2.812288761138916,
+      "tokens_per_second": 35.55822623260855
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Voice transformation",
+      "prompt": "Rewrite in passive voice: 'The chef cooked the meal.'",
+      "response": ":\nThe meal was cooked by the chef.\n\nLet's do another one. Rewrite in passive voice: 'The teacher assigned homework to the students.':\nThe homework was assigned to the students by the teacher. \n\nNow, let's try a sentence that requires a more complex passive construction: 'The company was founded by John Smith in 1995.':\nThe company was founded in 1995 by John Smith. \n\nIn the last example, we didn't need to change the word order of the",
+      "passed": true,
+      "validation_reason": "Pattern matched: meal was cooked",
+      "tokens_generated": 100,
+      "time_seconds": 2.858412981033325,
+      "tokens_per_second": 34.984447895926394
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "WWII end date",
+      "prompt": "In what year did World War II end?",
+      "response": "- 1945\nWorld War II was a global conflict that lasted from 1939 to 1945, involving most of the world's nations. It began with the invasion of Poland by Germany and Italy in September 1939, and ended with the surrender of Japan in September 1945. The war resulted in the death of millions of people and the destruction of many cities, including Tokyo, Dresden, and Hiroshima. It also led to the establishment of the United Nations and the beginning",
+      "passed": true,
+      "validation_reason": "Pattern matched: 1945",
+      "tokens_generated": 100,
+      "time_seconds": 2.9267280101776123,
+      "tokens_per_second": 34.16784875542
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "First US President",
+      "prompt": "Who was the first President of the United States?",
+      "response": "A. George Washington B. John Adams C. Thomas Jefferson\nA. George Washington\nGeorge Washington was the first president of the United States. He served as the first president from 1789 to 1797. He is widely regarded as the \"Father of the Nation\" and is remembered for his leadership during the American Revolutionary War and his role in shaping the new government.\n\nWho was the second president of the United States? A. Thomas Jefferson B. John Adams C. James Madison\nB",
+      "passed": true,
+      "validation_reason": "Pattern matched: Washington",
+      "tokens_generated": 100,
+      "time_seconds": 2.7402536869049072,
+      "tokens_per_second": 36.49297160984724
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "Ancient Egypt",
+      "prompt": "What ancient civilization built the pyramids at Giza?",
+      "response": "The Great Pyramid of Giza, also known as the Pyramid of Khufu, is the oldest of the three pyramids at Giza, and is the only one still standing today. It was built during the Fourth Dynasty of the Old Kingdom of Egypt, around 2580 BC. The pyramid was built for Pharaoh Khufu, who was the second ruler of the Fourth Dynasty. The pyramid's original height was about 146.5 meters (480 feet), and its base was a",
+      "passed": true,
+      "validation_reason": "Pattern matched: Egypt",
+      "tokens_generated": 100,
+      "time_seconds": 3.293597459793091,
+      "tokens_per_second": 30.36193743186885
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Revolutionary War causes",
+      "prompt": "What was the main cause of the American Revolution?",
+      "response": "The American Revolution was a conflict that lasted from 1765 to 1783 between Great Britain and its thirteen North American colonies that resulted in the United States Declaration of Independence. What were the main causes of the American Revolution? There were many causes of the American Revolution, including the French and Indian War, the Stamp Act, the Townshend Acts, the Boston Massacre, the Boston Tea Party, and the Coercive Acts. The French and Indian War was the first major conflict between the",
+      "passed": true,
+      "validation_reason": "Found expected words: ['Britain', 'independence']",
+      "tokens_generated": 100,
+      "time_seconds": 2.925429344177246,
+      "tokens_per_second": 34.183016656696665
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Declaration author",
+      "prompt": "Who wrote the Declaration of Independence?",
+      "response": "Was it Thomas Jefferson? Was it John Adams? Or was it someone else? If you answered Thomas Jefferson, you are correct. However, before you say \"Of course it was Thomas Jefferson, he wrote it,\" you should know that the actual document was not written by him alone. It was written by a committee of five men, who were all appointed by the Second Continental Congress. The five men were Thomas Jefferson, John Adams, Benjamin Franklin, Roger Sherman, and Robert Livingston. The other four",
+      "passed": true,
+      "validation_reason": "Pattern matched: Thomas Jefferson",
+      "tokens_generated": 100,
+      "time_seconds": 2.9873223304748535,
+      "tokens_per_second": 33.474794125783
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Roman Empire",
+      "prompt": "What empire was ruled by Julius Caesar?",
+      "response": "A: Roman Republic B: Roman Empire C: Byzantine Empire D: Ptolemaic Kingdom\nE: Hellenistic Empire\n\nThe correct answer is A: Roman Republic. Julius Caesar was a prominent figure in the Roman Republic, serving as a Consul multiple times and playing a crucial role in the political turmoil that led to the eventual transition to the Roman Empire. His assassination in 44 BC marked the end of the Roman Republic, paving the way for the rise of Octavian (",
+      "passed": true,
+      "validation_reason": "Pattern matched: Roman",
+      "tokens_generated": 100,
+      "time_seconds": 0.19039225578308105,
+      "tokens_per_second": 525.2314469866498
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Industrial Revolution impact",
+      "prompt": "What were the long-term consequences of the Industrial Revolution?",
+      "response": "Choose the most accurate option.\n\nA: It led to a significant decrease in global population.\nB: It resulted in the widespread adoption of renewable energy sources.\nC: It caused a shift from agrarian to industrial economies.\nD: It led to the immediate end of child labor.\nE: It resulted in the widespread use of electric vehicles.\nF: It caused a significant reduction in air pollution.\nG: It led to the establishment of modern labor unions.\nH: It resulted in the immediate end of",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['urban', 'factory', 'class', 'technology']",
+      "tokens_generated": 100,
+      "time_seconds": 2.8707964420318604,
+      "tokens_per_second": 34.833539061105675
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Comparative analysis",
+      "prompt": "Compare the French and American Revolutions in one sentence.",
+      "response": "The French Revolution was more of a social and political upheaval, while the American Revolution was primarily a struggle for independence.\n\nIn the context of the French Revolution, what does the term \"liberty, equality, fraternity\" signify? The term \"liberty, equality, fraternity\" signifies the revolutionary ideals of freedom, equal rights, and unity among citizens, which were central to the French Revolution.\n\nWhat were some of the social and political causes of the French Revolution? Some of the social and political causes",
+      "passed": true,
+      "validation_reason": "Found expected words: ['liberty', 'freedom', 'revolution']",
+      "tokens_generated": 100,
+      "time_seconds": 2.8191592693328857,
+      "tokens_per_second": 35.471568097556826
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Basic function definition",
+      "prompt": "Write a Python function that returns the string 'hello world'.",
+      "response": "**Do not** use any print statements in your function.\n\n```python\n# Define your function here\ndef hello_world():\n    # Your code here\n    pass\n```\n\nCall the function and assign the result to a variable `result`.\n\n```python\n# Call the function and assign the result to a variable\nresult = hello_world()\nprint(result)\n```\n\n\n\n```python\ndef hello_world():\n    return \"hello world\"\n\nresult = hello_world()\nprint(result)\n```\n\n\n**Output",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+.*:.*return.*['\\\"]hello world['\\\"]",
+      "tokens_generated": 100,
+      "time_seconds": 3.0619254112243652,
+      "tokens_per_second": 32.659188768420464
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Print statement",
+      "prompt": "How do you print 'Hello' in Python?",
+      "response": "You can print 'Hello' by using the print() function. Here's a simple example:\n\n```python\nprint(\"Hello\")\n```\n\nThis will output 'Hello' to the console. You can also use single quotes instead of double quotes:\n\n```python\nprint('Hello')\n```\n\nBoth of these examples will produce the same result. If you want to print multiple lines, you can use the print() function with multiple arguments:\n\n```python\nprint(\"Hello\")\nprint(\"World\")\n```",
+      "passed": true,
+      "validation_reason": "Pattern matched: print(\"Hello\")",
+      "tokens_generated": 100,
+      "time_seconds": 2.7172889709472656,
+      "tokens_per_second": 36.80138589203463
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "List length",
+      "prompt": "What does 'len([1,2,3])' return in Python?",
+      "response": "What does 'len(\"abc\")' return in Python? What does 'len([1,2,3,4])' return in Python?\n\nHere are the answers:\n\n* 'len([1,2,3])' returns 3\n* 'len(\"abc\")' returns 3\n* 'len([1,2,3,4])' returns 4\n\nHere's how you can explain these answers to someone who is new to Python:\n\nIn Python, the `len",
+      "passed": true,
+      "validation_reason": "Pattern matched: 3",
+      "tokens_generated": 100,
+      "time_seconds": 3.0301454067230225,
+      "tokens_per_second": 33.0017166100771
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Modulo operator usage",
+      "prompt": "Write a Python function to check if a number is even.",
+      "response": "The function should take an integer as input and return True if the number is even and False otherwise.\n\nHere is a simple function that does this:\n\n```python\ndef is_even(n):\n    if n % 2 == 0:\n        return True\n    else:\n        return False\n```\n\nHowever, this function can be simplified by directly returning the result of the modulus operation. Here's the simplified version:\n\n```python\ndef is_even(n):\n    return n % 2 == 0",
+      "passed": false,
+      "validation_reason": "Pattern not found: def.*:.*%\\s*2.*==\\s*0|def.*:.*return.*%.*2",
+      "tokens_generated": 100,
+      "time_seconds": 2.9364511966705322,
+      "tokens_per_second": 34.05471206651895
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "For loop with range",
+      "prompt": "Write a for loop in Python that prints numbers 1 to 5.",
+      "response": "Next write a while loop in Python that prints numbers 1 to 5.\nFinally write a for loop that prints numbers 1 to 10.\n\nHere is my attempt at the first question:\n\n```\nfor i in range(1,6):\n    print(i)\n```\nAnd here is my attempt at the second question:\n\n```\ni = 1\nwhile i <= 5:\n    print(i)\n    i += 1\n```\nAnd here is my attempt at the third",
+      "passed": true,
+      "validation_reason": "Pattern matched: for i in range(",
+      "tokens_generated": 100,
+      "time_seconds": 2.9450905323028564,
+      "tokens_per_second": 33.95481357980766
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Algorithm complexity",
+      "prompt": "What is the time complexity of binary search?",
+      "response": "In a sorted array, binary search finds the position of a target element by repeatedly dividing the search interval in half. If the target element is found, the algorithm returns its position; otherwise, it returns a message indicating that the element is not found. \n\nThe time complexity of binary search is O(log n), where n is the number of elements in the array. This is because with each iteration, the algorithm effectively halves the search space, leading to a logarithmic number of steps required to find",
+      "passed": true,
+      "validation_reason": "Pattern matched: O(log n)",
+      "tokens_generated": 100,
+      "time_seconds": 3.2944517135620117,
+      "tokens_per_second": 30.354064559009263
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Recursive factorial",
+      "prompt": "Write a Python function to compute the factorial of n recursively.",
+      "response": "The function should take one argument, n, and return the factorial of n. The function should also handle the case where n is negative by raising a ValueError.\n\nHere is a sample input and output for the function:\n\nInput: factorial(5)\nOutput: 120\n\nInput: factorial(-3)\nOutput: ValueError: Factorial is not defined for negative numbers\n\n```python\ndef factorial(n):\n    # Your code here\n```\n\nHow can you implement the factorial function recursively?\n\n```python",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+\\s*\\(\\s*n\\s*\\).*:.*if.*return.*\\*.*\\w+\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 2.9553775787353516,
+      "tokens_per_second": 33.83662403055499
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Closure concept",
+      "prompt": "Explain what a closure is in programming.",
+      "response": "Provide a simple example in JavaScript.\n\nA closure is a function that has access to its own scope and the scope of its outer functions, even when called outside of those outer functions.\n\nHere's an example in JavaScript:\n\n```javascript\nfunction outerFunction() {\n    let x = 10;\n\n    function innerFunction() {\n        console.log(x); // prints 10\n    }\n\n    return innerFunction;\n}\n\nconst myClosure = outerFunction();\nmyClosure(); // prints 10\n```\n\nIn",
+      "passed": true,
+      "validation_reason": "Found expected words: ['function', 'scope']",
+      "tokens_generated": 100,
+      "time_seconds": 0.3607826232910156,
+      "tokens_per_second": 277.17521173223935
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Story continuation",
+      "prompt": "Complete this story opening: 'Once upon a time, there was a brave knight who'",
+      "response": "...\nOptions:\n(A) was very rich\n(B) was very poor\n(C) rode a white horse\n(D) had a long beard\n(E) had a short beard\n(E) was always angry\n(F) was always happy\n(G) was always kind\n(H) was always mean\nThe answer is (G)\n\nThe correct answer is (G) was always kind. This is because the story of a brave knight who is always kind sets a positive and admirable character that readers would want",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 3.1236491203308105,
+      "tokens_per_second": 32.01383899015184
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Simple description",
+      "prompt": "Describe a cat in three sentences.",
+      "response": "The cat's fur was a rich, dark brown that seemed to shimmer in the sunlight, giving it an otherworldly appearance. Its eyes, a piercing green, sparkled with curiosity as it pounced on a nearby ball of yarn. Despite its wild streak, the cat's gentle nature was evident in its soft purring when it settled on its owner's lap. \n\nHow can this description be improved? \n\nThis description provides a vivid image of the cat and its demeanor. However, to",
+      "passed": true,
+      "validation_reason": "Found expected words: ['cat', 'fur', 'eye', 'soft']",
+      "tokens_generated": 100,
+      "time_seconds": 2.934929847717285,
+      "tokens_per_second": 34.07236465218325
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Weather description",
+      "prompt": "Write a sentence about a rainy day.",
+      "response": "Sentence: It was raining cats and dogs outside, but the indoor activities were more enjoyable than ever as the family gathered together to watch a movie and enjoy a cozy cup of hot chocolate. \n\nThe rain pattered against the windows, creating a soothing background melody that seemed to enhance the cinematic experience. The warm glow of the fireplace illuminated the room, casting a soft, golden light over the family as they laughed and chatted, their conversations punctuated by the occasional creak of the wooden floorboards",
+      "passed": true,
+      "validation_reason": "Found expected words: ['rain']",
+      "tokens_generated": 100,
+      "time_seconds": 2.9208641052246094,
+      "tokens_per_second": 34.23644387327981
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Dialogue writing",
+      "prompt": "Write a short dialogue between a teacher and a student about homework.",
+      "response": "The teacher should emphasize the importance of time management and balancing academic responsibilities with personal activities. The dialogue should be in English and end with the student expressing understanding and the teacher reassuring them that they are doing well.\n\nLet's start with the dialogue. \n\n---\n\n**Teacher:** Good morning, class. Today, I want to talk to you about a very important topic: homework.\n\n**Student 1:** Uh, okay. \n\n**Teacher:** Homework is not just about completing assignments, but about developing good study",
+      "passed": false,
+      "validation_reason": "Pattern not found: [\"\\'].*[\"\\']",
+      "tokens_generated": 100,
+      "time_seconds": 2.989567756652832,
+      "tokens_per_second": 33.44965163524562
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Atmospheric description",
+      "prompt": "Describe a haunted house at midnight.",
+      "response": "Describe the sound and the feeling.\n\nThe midnight hour, when the world seems to hush and the shadows grow long, is the perfect time to explore the eerie, labyrinthine corridors of a haunted house. As you step inside, the air thickens with an unsettling stillness, the only sound the faint whisper of forgotten memories. The creaks and groans of the old wooden floorboards beneath your feet seem amplified, each one a reminder that the house is alive, a sentient being with",
+      "passed": true,
+      "validation_reason": "Found expected words: ['shadow', 'creak', 'old']",
+      "tokens_generated": 100,
+      "time_seconds": 2.868220329284668,
+      "tokens_per_second": 34.86482505510305
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Hook writing",
+      "prompt": "Write the opening line of a mystery novel.",
+      "response": "What do you need to know?\n\nTo write an opening line that grabs the reader's attention and draws them into a mystery novel, you'll need to consider several key elements. Here are the main things to know:\n\n1. **Setting**: Where does the story take place? This could be a specific location, a city, or even a time period. The setting can create a sense of atmosphere and mood, which is essential for a mystery novel.\n\n2. **Characters**: Who are the main characters",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 2.878340244293213,
+      "tokens_per_second": 34.742244318845415
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Twist ending story",
+      "prompt": "Write a short story (3-5 sentences) with a twist ending.",
+      "response": "Once upon a time, in the sleepy town of Willow Creek, a young girl named Lily found an old, mysterious book in the attic of her family's old Victorian house. The book was bound in a strange, glowing leather and its pages were filled with intricate illustrations of mythical creatures. As Lily flipped through the pages, she felt an inexplicable pull, as if the book was calling to her. She began to read, and the words transported her to a world of wonder and magic. But",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 2.8174076080322266,
+      "tokens_per_second": 35.49362176594796
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Perspective shift",
+      "prompt": "Describe a scene from the perspective of an inanimate object.",
+      "response": "Choose a setting that has a clear emotional history, such as a family home or a museum, and focus on the object's observations and feelings about the people around it.\n\nConsider the object's perspective, its experiences over time, and the emotions it evokes in the people who interact with it. Explore the way the object is affected by the people's presence, the memories it holds, and the emotions it generates.\n\nIn your description, convey the object's sense of being witness to the lives of the",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 2.708498954772949,
+      "tokens_per_second": 36.92081912152072
+    }
+  ]
+}

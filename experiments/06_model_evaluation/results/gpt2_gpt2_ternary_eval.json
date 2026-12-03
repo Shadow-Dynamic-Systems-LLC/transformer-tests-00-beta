@@ -1,0 +1,138 @@
+{
+  "model_name": "gpt2 (ternary)",
+  "model_config": {
+    "hf_name": "gpt2",
+    "d_model": 768,
+    "n_layers": 12,
+    "n_heads": 12,
+    "vocab_size": 50257,
+    "max_seq_len": 1024
+  },
+  "timestamp": "2026-01-16T11:32:33.471540",
+  "summary": {
+    "total_prompts": 8,
+    "total_passed": 0,
+    "overall_accuracy": 0.0,
+    "total_time_seconds": 566.2393710613251,
+    "avg_tokens_per_second": 0.1412830051892238
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 0,
+      "accuracy": 0.0,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 0
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": " Answer Answer Answer Answer Answer Answer Answer Answer Answer Answer",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b12\\b",
+      "tokens_generated": 10,
+      "time_seconds": 51.30683350563049,
+      "tokens_per_second": 0.17616799473762512
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": " Average Average Average Average Average Average Average Average Average Average",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 10,
+      "time_seconds": 50.648863792419434,
+      "tokens_per_second": 0.17822770774364471
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": " Average Average Average Average Average Average Average Average Average Average",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b54\\b",
+      "tokens_generated": 10,
+      "time_seconds": 50.77026653289795,
+      "tokens_per_second": 0.17784734070301056
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": " Every minute Higher Higher Higher Higher Higher Higher Higher Higher",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 10,
+      "time_seconds": 114.34458637237549,
+      "tokens_per_second": 0.07983394712209702
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": " Average Average Average Average Average Average Average Average Average Average",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b20\\b",
+      "tokens_generated": 10,
+      "time_seconds": 54.69096660614014,
+      "tokens_per_second": 0.1662648618221283
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": " Colors Colors Colors Colors Colors Colors Colors Colors Colors Colors",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 10,
+      "time_seconds": 71.41943836212158,
+      "tokens_per_second": 0.12561236321926117
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": " Its length length length length length length length length length",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 10,
+      "time_seconds": 103.01302599906921,
+      "tokens_per_second": 0.08993129432201385
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": " Answer Answer Answer Answer Answer Answer Answer Answer Answer Answer",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b55\\b",
+      "tokens_generated": 10,
+      "time_seconds": 70.04538989067078,
+      "tokens_per_second": 0.12782329320907593
+    }
+  ]
+}

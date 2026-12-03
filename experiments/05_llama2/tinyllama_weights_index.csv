@@ -1,0 +1,22 @@
+layer,component,shape,file
+0,q_proj,"(2048, 2048)",tinyllama_layer0_q_proj.npy
+0,k_proj,"(256, 2048)",tinyllama_layer0_k_proj.npy
+0,v_proj,"(256, 2048)",tinyllama_layer0_v_proj.npy
+0,o_proj,"(2048, 2048)",tinyllama_layer0_o_proj.npy
+0,gate_proj,"(5632, 2048)",tinyllama_layer0_gate_proj.npy
+0,up_proj,"(5632, 2048)",tinyllama_layer0_up_proj.npy
+0,down_proj,"(2048, 5632)",tinyllama_layer0_down_proj.npy
+11,q_proj,"(2048, 2048)",tinyllama_layer11_q_proj.npy
+11,k_proj,"(256, 2048)",tinyllama_layer11_k_proj.npy
+11,v_proj,"(256, 2048)",tinyllama_layer11_v_proj.npy
+11,o_proj,"(2048, 2048)",tinyllama_layer11_o_proj.npy
+11,gate_proj,"(5632, 2048)",tinyllama_layer11_gate_proj.npy
+11,up_proj,"(5632, 2048)",tinyllama_layer11_up_proj.npy
+11,down_proj,"(2048, 5632)",tinyllama_layer11_down_proj.npy
+21,q_proj,"(2048, 2048)",tinyllama_layer21_q_proj.npy
+21,k_proj,"(256, 2048)",tinyllama_layer21_k_proj.npy
+21,v_proj,"(256, 2048)",tinyllama_layer21_v_proj.npy
+21,o_proj,"(2048, 2048)",tinyllama_layer21_o_proj.npy
+21,gate_proj,"(5632, 2048)",tinyllama_layer21_gate_proj.npy
+21,up_proj,"(5632, 2048)",tinyllama_layer21_up_proj.npy
+21,down_proj,"(2048, 5632)",tinyllama_layer21_down_proj.npy

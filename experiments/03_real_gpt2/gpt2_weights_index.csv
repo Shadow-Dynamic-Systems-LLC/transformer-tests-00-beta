@@ -1,0 +1,9 @@
+layer_name,file_prefix,description
+gpt2_layer0_c_attn,gpt2_layer0_c_attn,Layer 0 Q/K/V projection (768x2304)
+gpt2_layer0_c_proj,gpt2_layer0_c_proj,Layer 0 Attention output (768x768)
+gpt2_layer0_c_fc,gpt2_layer0_c_fc,Layer 0 FFN up (768x3072)
+gpt2_layer0_c_proj_mlp,gpt2_layer0_c_proj_mlp,Layer 0 FFN down (3072x768)
+gpt2_layer5_c_attn,gpt2_layer5_c_attn,Layer 5 Q/K/V projection
+gpt2_layer5_c_fc,gpt2_layer5_c_fc,Layer 5 FFN up
+gpt2_layer11_c_attn,gpt2_layer11_c_attn,Layer 11 (final) Q/K/V projection
+gpt2_layer11_c_fc,gpt2_layer11_c_fc,Layer 11 (final) FFN up

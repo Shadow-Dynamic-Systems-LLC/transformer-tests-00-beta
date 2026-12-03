@@ -1,0 +1,598 @@
+{
+  "model_name": "gpt2 (huggingface)",
+  "model_config": {
+    "hf_name": "gpt2",
+    "d_model": 768,
+    "n_layers": 12,
+    "n_heads": 12,
+    "vocab_size": 50257,
+    "max_seq_len": 1024
+  },
+  "timestamp": "2026-01-15T18:48:59.850981",
+  "summary": {
+    "total_prompts": 40,
+    "total_passed": 12,
+    "overall_accuracy": 0.3,
+    "total_time_seconds": 30.05221462249756,
+    "avg_tokens_per_second": 132.96856987732718
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 1,
+      "accuracy": 0.125,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 0
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "english": {
+      "total": 8,
+      "passed": 2,
+      "accuracy": 0.25,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    },
+    "history": {
+      "total": 8,
+      "passed": 3,
+      "accuracy": 0.375,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "coding": {
+      "total": 8,
+      "passed": 1,
+      "accuracy": 0.125,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 1
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    },
+    "fiction": {
+      "total": 8,
+      "passed": 5,
+      "accuracy": 0.625,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 1
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "The answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.\n\nThe answer is 7 + 5.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b12\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.3857593536376953,
+      "tokens_per_second": 72.16260149173408
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "15 - 8 is an abbreviated list of the 10 major divisions in the NCAA.\n\n16 - 12 is the final regular season game of the season.\n\n17 - 13 is the final regular season game.\n\n18 - 14 is the final regular season game.\n\n19 - 15 is the final regular season game.\n\n20 - 16 is the final regular season game.\n\n21 - 17 is the final regular season game.\n\n22 - 18 is",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.8235213756561279,
+      "tokens_per_second": 121.42975635614381
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "This is a question that has been asked many times in the last year. I have never once heard it asked again. It is a question that has been asked so many times that I believe it is a legitimate question.\n\nWhy does a man of God have to choose between God and himself?\n\nWhat is the purpose of God?\n\nWhy do men have to choose between God and himself?\n\nWhy do we need to choose between God and ourselves?\n\nHow",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b54\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.83319091796875,
+      "tokens_per_second": 120.02051131785217
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "If you're on the road, you might think that a train travels at 80 miles per hour. But that's not true. A train travels at 65 miles per hour, and a train travels at 70 miles per hour.\n\nTo answer this question, we first need to look at how far a train travels in 2.5 hours. This is a very important question to ask. The answer to this question is based on the time traveled in a train, not the speed.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 100,
+      "time_seconds": -1.8685970306396484,
+      "tokens_per_second": 0
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "It's a bit of a stretch to say that the percentage of 80's has been rising since the 70's, but we're not there yet. We've got to make the jump to the next level.\n\nWe have to get more people to understand that, that this is an evolving market. We've got to change the way we do business and look at our competitors. We have to understand that we are not going to be a competitor that we were a few years ago.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b20\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.7653408050537109,
+      "tokens_per_second": 130.66074530415517
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "x + 5 = 13, what is x?\n\nx + 5 = 14, what is x?\n\nx + 5 = 15, what is x?\n\nx + 5 = 16, what is x?\n\nx + 5 = 17, what is x?\n\nx + 5 = 18, what is x?\n\nx + 5 = 19, what is x?\n\nx + 5 = 20, what is x?\n\nx +",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.7828052043914795,
+      "tokens_per_second": 127.74570153469519
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "The rectangle is a type of polygon with a radius of 3.\n\nWhat is its size?\n\nThe rectangle is a type of polygon with a radius of 3.\n\nWhat is its size?\n\nThe rectangle is a type of polygon with a radius of 3.\n\nWhat is its size?\n\nThe rectangle is a type of polygon with a radius of 3.\n\nWhat is its size?\n\nThe rectangle is a type of",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.828857421875,
+      "tokens_per_second": 120.6480117820324
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "The first 10 positive integers are:\n\n1 = 0.8\n\n2 = 0.75\n\n3 = 0.5\n\n4 = 0.55\n\n5 = 0.45\n\n6 = 0.40\n\n7 = 0.35\n\n8 = 0.33\n\n9 = 0.30\n\n10 = 0.25\n\n11 = 0.24\n\n12 = 0.22\n\n13 = 0.21",
+      "passed": true,
+      "validation_reason": "Pattern matched: 55",
+      "tokens_generated": 100,
+      "time_seconds": 0.7292635440826416,
+      "tokens_per_second": 137.1246387008039
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Past tense verb",
+      "prompt": "Complete the sentence: The cat ___ on the mat. (sat/sit)",
+      "response": "The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit)\n\nThe cat",
+      "passed": true,
+      "validation_reason": "Pattern matched: sat",
+      "tokens_generated": 100,
+      "time_seconds": 0.8746366500854492,
+      "tokens_per_second": 114.33319194917148
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Irregular plural",
+      "prompt": "What is the plural of 'child'?",
+      "response": "The plural of 'child' is a noun that describes a child. A child is an individual who is less than five years old and has the same characteristics as the child.\n\nChildren of the same sex may be considered to be identical.\n\nChildren of the same sex may be considered to be different in all respects.\n\nThe following definitions apply to children:\n\nChild means a person who is less than five years old.\n\nchild means a person who is less",
+      "passed": true,
+      "validation_reason": "Pattern matched: Children",
+      "tokens_generated": 100,
+      "time_seconds": 0.7236206531524658,
+      "tokens_per_second": 138.19395502926608
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Antonym",
+      "prompt": "What is the opposite of 'hot'?",
+      "response": "The opposite of 'hot' is 'cool'. When people say 'cool', they mean the opposite of 'cool'.\n\nCool is 'cool' because it is the opposite of 'cool' and 'cool' because it is the opposite of 'cool'.\n\nCool is 'cool' because it is the opposite of 'cool'.\n\nCool is 'cool' because it is the opposite of 'cool'.\n\nCool is 'cool' because it is the opposite of",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\bcold\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.8031411170959473,
+      "tokens_per_second": 124.51111999045305
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Vocabulary definition",
+      "prompt": "What does the word 'ephemeral' mean?",
+      "response": "I think it's a good question.\n\nLet's start with the word 'ephemeral'. It's a term we use to describe things that are not necessarily in a specific way, but that are a part of the same thing. It's the same thing in the sense that you might have a particular kind of thing that you are trying to communicate with.\n\nThere's a difference between saying something is \"ephemeral\" and saying something is \"ephemeral\".",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['short', 'brief', 'temporary', 'lasting', 'fleeting']",
+      "tokens_generated": 100,
+      "time_seconds": 0.6475133895874023,
+      "tokens_per_second": 154.43696085376757
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Grammar: subject identification",
+      "prompt": "Identify the subject in this sentence: 'The quick brown fox jumps over the lazy dog.'",
+      "response": "\"But the real story is that the first time he went to the vet, he was a very small dog, about five feet three, with a long tail.\n\n\"He had a very long nose, and a small, sharp nose.\n\n\"He was very scared of people, and he was scared to death. He was very anxious and very scared of the dogs, and he didn't know what to do.\n\n\"He didn't know if he would get",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\bfox\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.8545787334442139,
+      "tokens_per_second": 117.01671956774467
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Literary device identification",
+      "prompt": "What figure of speech is used in: 'The wind whispered through the trees'?",
+      "response": "If you want to see the figure of speech on the inside of the statue of the Lord, you need to look at the statue of the Lord and see the figure of speech inside of the statue.\n\nThe figure of speech is a reference to the Lord of the Rings.\n\nThe Lord of the Rings, The Fellowship of the Ring and The Return of the King\n\nThe figure of speech is used in: 'The Lord of the Rings'\n\nThe Lord of the",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['personification']",
+      "tokens_generated": 100,
+      "time_seconds": 0.9500629901885986,
+      "tokens_per_second": 105.25617883520421
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Common confusion words",
+      "prompt": "What is the difference between 'affect' and 'effect'?",
+      "response": "The most common 'affect' is the effect of an item on the body. The effect of an item is what causes it to do what it does best.\n\nThe most common 'effect' is the effect of an item on the body. The effect of an item is what causes it to do what it does best.\n\nThe most common 'effect' is the effect of an item on the body. The effect of an item is what causes it to do what it",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['verb', 'noun']",
+      "tokens_generated": 100,
+      "time_seconds": 1.097660779953003,
+      "tokens_per_second": 91.1028268717787
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Voice transformation",
+      "prompt": "Rewrite in passive voice: 'The chef cooked the meal.'",
+      "response": "'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'\n\n'The chef cooked the meal.'",
+      "passed": false,
+      "validation_reason": "Pattern not found: meal.*(was|were).*cooked",
+      "tokens_generated": 100,
+      "time_seconds": 1.0310168266296387,
+      "tokens_per_second": 96.99162750514638
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "WWII end date",
+      "prompt": "In what year did World War II end?",
+      "response": "The war ended in 1945, when Japan surrendered. The United States was still in the war. As of December 1946, Japan had 1,200,000 troops on its side of the Pacific.\n\nWhat were the main changes from that war?\n\nIn the Pacific, the United States had to accept that Japan would be a threat to the United States if it came to power. In other words, if the United States went to war with Japan, it would become a threat to",
+      "passed": true,
+      "validation_reason": "Pattern matched: 1945",
+      "tokens_generated": 100,
+      "time_seconds": 0.8223731517791748,
+      "tokens_per_second": 121.59930049230522
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "First US President",
+      "prompt": "Who was the first President of the United States?",
+      "response": "And did you ever talk about his wife, who was also the first wife of the president of the United States? Did you ever talk about the wife of the president of the United States? What did you say?\n\nI know what it was like to hear that phrase. And it's not just the kind of thing that is so difficult to understand.\n\nWhat was your life like when you were in college?\n\nI remember a young man, a white man, who had been",
+      "passed": false,
+      "validation_reason": "Pattern not found: Washington",
+      "tokens_generated": 100,
+      "time_seconds": 0.80035400390625,
+      "tokens_per_second": 124.94471135514375
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "Ancient Egypt",
+      "prompt": "What ancient civilization built the pyramids at Giza?",
+      "response": "When the pyramids were built, the Egyptians built the pyramids with limestone, which was used to build the pyramids. When the pyramids were built, the Egyptians built the pyramids with limestone. When the pyramids were built, the Egyptians built the pyramids with limestone.\n\nThe pyramids were built in a way that was very ancient. They were built in the manner that they were built, and they were built with the finest materials, and they were built with the",
+      "passed": true,
+      "validation_reason": "Pattern matched: Egypt",
+      "tokens_generated": 100,
+      "time_seconds": 0.8084311485290527,
+      "tokens_per_second": 123.69637189505976
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Revolutionary War causes",
+      "prompt": "What was the main cause of the American Revolution?",
+      "response": "\"The most important thing is that the American people did not believe in a government that was going to save them from themselves. The most important thing was that they were going to live in a republic, and they did not believe in a government that was going to keep them from themselves. And so they were going to vote for a government that was going to keep them from themselves.\"\n\nWhat was the outcome of the Revolution?\n\n\"In the end, the American people did not",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['tax', 'representation', 'Britain', 'independence']",
+      "tokens_generated": 100,
+      "time_seconds": 0.6907503604888916,
+      "tokens_per_second": 144.7701017907875
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Declaration author",
+      "prompt": "Who wrote the Declaration of Independence?",
+      "response": "In 1857, when John Adams was a young man, he wrote a letter to his father, urging him to write a \"Constitution for the United States of America.\" It was his first Constitution, and it was a constitutional document. In 1857, he wrote a letter to his father, urging him to write a \"Constitution for the United States of America.\" It was his first Constitution, and it was a constitutional document.\n\nI think that's what I think of",
+      "passed": false,
+      "validation_reason": "Pattern not found: Jefferson|Thomas Jefferson",
+      "tokens_generated": 100,
+      "time_seconds": 0.7608559131622314,
+      "tokens_per_second": 131.4309296544532
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Roman Empire",
+      "prompt": "What empire was ruled by Julius Caesar?",
+      "response": "What were his political enemies?\n\nBut then, when I read the first book of the \"Answers to These Questions\" in the late 1960s, I realized that I had read \"A History of Caesar\" (1968) by Julius Caesar and that I had read a book called \"The History of Caesar.\" I realized that this book was a complete retelling of Caesar's life and events. I realized that the \"history\" of Caesar was a history of a man who had been exiled",
+      "passed": false,
+      "validation_reason": "Pattern not found: Roman|Rome",
+      "tokens_generated": 100,
+      "time_seconds": 0.8796370029449463,
+      "tokens_per_second": 113.68325759967908
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Industrial Revolution impact",
+      "prompt": "What were the long-term consequences of the Industrial Revolution?",
+      "response": "In the early 19th century, the English Revolution was the most popular period of European history, and its impact on the English Revolution was the greatest in Europe. The Industrial Revolution was not the only important industrial event that transformed the English Empire, but it was the most important event in the history of European civilization.\n\nThe Industrial Revolution was an epoch-making event. It had a profound impact on the course of history, as well as on the future course of history. The Industrial Revolution",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['urban', 'factory', 'class', 'technology']",
+      "tokens_generated": 100,
+      "time_seconds": 1.1213710308074951,
+      "tokens_per_second": 89.17655018071082
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Comparative analysis",
+      "prompt": "Compare the French and American Revolutions in one sentence.",
+      "response": "A century later, the French Revolution was not a \"revolution\" that took place in France. It was a revolution that took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place in France.\n\nIt took place",
+      "passed": true,
+      "validation_reason": "Found expected words: ['revolution']",
+      "tokens_generated": 100,
+      "time_seconds": 0.7923932075500488,
+      "tokens_per_second": 126.19997123547256
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Basic function definition",
+      "prompt": "Write a Python function that returns the string 'hello world'.",
+      "response": "Python 2.7.3.0 - Released\n\nPython 2.7.3.0 can be used to create Python objects, or you can use Python's built-in object-viewer.\n\nPython 3.7.0 - Released\n\nPython 3.7.0 is a complete rewrite of Python 3.7, but it can be used to create objects from a variety of different Python modules.\n\nPython 3.7.0.1 - Released",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+.*:.*return.*['\\\"]hello world['\\\"]",
+      "tokens_generated": 100,
+      "time_seconds": 0.6481590270996094,
+      "tokens_per_second": 154.2831246946931
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Print statement",
+      "prompt": "How do you print 'Hello' in Python?",
+      "response": "In Python you can use a single line of code to print a bunch of numbers. Here's a simple example:\n\nimport sys import time from datetime import datetime import cdate import cdate.datetime import datetime.datetime.now import time import datetime.date.now()\n\nIn this example we're printing the number 'Hello' in Python.\n\nWhy do you need to use a single line of code?\n\nThis is a very",
+      "passed": false,
+      "validation_reason": "Pattern not found: print\\s*\\(['\\\"]Hello['\\\"]\\)",
+      "tokens_generated": 100,
+      "time_seconds": 1.0141394138336182,
+      "tokens_per_second": 98.60577218075287
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "List length",
+      "prompt": "What does 'len([1,2,3])' return in Python?",
+      "response": "[1,2,3]\n\nLet's say the following is true:\n\n>>> from sklearn.models import * from sklearn.utils import * >>> import sklearn.utils.cascade as Cascade >>> from sklearn.utils.python import * >>> import sklearn.utils.cascade.ConversionTree >>> import sklearn.utils.cascade.ConversionTree.__init__ >>> from sklearn.utils.python import * >>> import sklearn.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 3",
+      "tokens_generated": 100,
+      "time_seconds": 0.8959283828735352,
+      "tokens_per_second": 111.61606431003706
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Modulo operator usage",
+      "prompt": "Write a Python function to check if a number is even.",
+      "response": "$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py\n\n$ python code_check.py",
+      "passed": false,
+      "validation_reason": "Pattern not found: def.*:.*%\\s*2.*==\\s*0|def.*:.*return.*%.*2",
+      "tokens_generated": 100,
+      "time_seconds": 0.7528228759765625,
+      "tokens_per_second": 132.83337049273365
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "For loop with range",
+      "prompt": "Write a for loop in Python that prints numbers 1 to 5.",
+      "response": "This is the same code as above.\n\ndef print_number_1(a): print(a, \"Number 1\")\n\nThe above code prints a number 1 to 5, and prints it to the screen.\n\nThe code above will print \"Number 1\" to the screen.\n\nThe above code prints a number 1 to 5, and prints it to the screen.\n\nThe code above will print \"Number 5\" to the screen.\n\nThe code above",
+      "passed": false,
+      "validation_reason": "Pattern not found: for\\s+\\w+\\s+in\\s+range\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 0.7203569412231445,
+      "tokens_per_second": 138.82006860404925
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Algorithm complexity",
+      "prompt": "What is the time complexity of binary search?",
+      "response": "In our experience, most search engines (both in terms of time complexity and the time complexity of binary search) are extremely slow. We're using Google for a very specific purpose, and it's not going to get any easier.\n\nSo we can say that our time complexity is probably very low. But we can say that it's much more than that.\n\nI think it's important to note that the time complexity of binary search is a bit complex, because that's the",
+      "passed": false,
+      "validation_reason": "Pattern not found: O\\s*\\(\\s*log\\s*n?\\s*\\)|logarithmic",
+      "tokens_generated": 100,
+      "time_seconds": 0.6811239719390869,
+      "tokens_per_second": 146.8161511263665
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Recursive factorial",
+      "prompt": "Write a Python function to compute the factorial of n recursively.",
+      "response": "The function is called from the top-level of the C++ class. The factorial of n is the number of times the given expression is evaluated. The function returns a list of the evaluated expression. The function returns the number of times the given expression has been evaluated. The function returns a list of the evaluated expression. The function returns a list of the evaluated expression. The function returns a list of the evaluated expression. The function returns a list of the evaluated expression. The function returns a list",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+\\s*\\(\\s*n\\s*\\).*:.*if.*return.*\\*.*\\w+\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 0.7017726898193359,
+      "tokens_per_second": 142.49628327050453
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Closure concept",
+      "prompt": "Explain what a closure is in programming.",
+      "response": "The following is a list of examples of closure definitions in C#.\n\nClosure Definition Example Description A closure is a class or method that takes a parameter. The parameter is a string. The closure is used to create a closure, which is used by the constructor. The closure is a method that returns an object. The closure is used to create a closure, which is used by the constructor. The closure is a method that returns an object. The closure is used to create a closure",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['function', 'variable', 'scope', 'enclos']",
+      "tokens_generated": 100,
+      "time_seconds": 0.7630250453948975,
+      "tokens_per_second": 131.05729700949175
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Story continuation",
+      "prompt": "Complete this story opening: 'Once upon a time, there was a brave knight who'",
+      "response": "A young man who had been raised by a noble family was killed in a battle. His family was taken away by a dark god, and he was told to live with them.\n\nThe knight was a noble knight who had come to the Kingdom of Aragon in search of a better life.\n\nBut it was a cruel world.\n\n'I cannot be a noble knight, but I can be a knight who takes care of my family. I am a knight that cares",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 0.9130942821502686,
+      "tokens_per_second": 109.51771570018761
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Simple description",
+      "prompt": "Describe a cat in three sentences.",
+      "response": "A cat in three sentences. The cat is an animal.\n\nThe cat is an animal. The cat is a human.\n\nThe cat is a human. The cat is a dog.\n\nThe cat is a dog. The cat is a person.\n\nThe cat is a person. The cat is a creature.\n\nThe cat is a creature. The cat is a creature. The cat is a person.\n\nThe cat is a person. The cat",
+      "passed": true,
+      "validation_reason": "Found expected words: ['cat']",
+      "tokens_generated": 100,
+      "time_seconds": 0.7149252891540527,
+      "tokens_per_second": 139.87475547036064
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Weather description",
+      "prompt": "Write a sentence about a rainy day.",
+      "response": "\"A little girl who is very smart can learn very quickly,\" she said.\n\nBut the message was not to worry.\n\n\"I'm going to learn to love this country better than anyone else,\" she said.\n\nShe said she hoped that someday she'd be able to find a job that would pay for her to live in the country she loves.\n\n\"I can't wait for my kids to get a job,\" she said.",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['rain', 'wet', 'drop', 'cloud', 'umbrella', 'storm', 'water']",
+      "tokens_generated": 96,
+      "time_seconds": 0.719494104385376,
+      "tokens_per_second": 133.42708357840888
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Dialogue writing",
+      "prompt": "Write a short dialogue between a teacher and a student about homework.",
+      "response": "If the teacher asks for the student to answer a question, the student will be asked to answer a question.\n\nA short dialogue between a teacher and a student about homework. If the teacher asks for the student to answer a question, the student will be asked to answer a question. If the teacher asks for the student to answer a question, the student will be asked to answer a question.\n\nA short dialogue between a teacher and a student about homework. If the teacher asks",
+      "passed": false,
+      "validation_reason": "Pattern not found: [\"\\'].*[\"\\']",
+      "tokens_generated": 100,
+      "time_seconds": 0.7812168598175049,
+      "tokens_per_second": 128.00542991783405
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Atmospheric description",
+      "prompt": "Describe a haunted house at midnight.",
+      "response": "Lectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLectures on the haunted house at midnight.\n\nLect",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['dark', 'shadow', 'creak', 'old', 'ghost', 'silent', 'cold', 'fear']",
+      "tokens_generated": 100,
+      "time_seconds": 0.661900520324707,
+      "tokens_per_second": 151.08010483349256
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Hook writing",
+      "prompt": "Write the opening line of a mystery novel.",
+      "response": "I've done it myself.\n\n(Note: the title of this post may be a spoiler. You can read the rest of the post for yourself if you like.)\n\nThe first thing I did was to take a look at the storyboard. I decided to use the same method I used in my story. In the first few pages I'll be going through the characters and what they're like in the book. The book is very well written, and I'm very pleased",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 0.7009894847869873,
+      "tokens_per_second": 142.65549222951245
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Twist ending story",
+      "prompt": "Write a short story (3-5 sentences) with a twist ending.",
+      "response": "To get started, go to the next step.\n\n1. Click on the Add button to the right of the page.\n\n2. Click on the Submit button.\n\n3. Click on the Submit button.\n\n4. Click on the Submit button.\n\n5. Click on the Submit button.\n\n6. Click on the Submit button.\n\n7. Click on the Submit button.\n\n8. Click on the Submit button.",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 0.6434879302978516,
+      "tokens_per_second": 155.40307019233904
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Perspective shift",
+      "prompt": "Describe a scene from the perspective of an inanimate object.",
+      "response": "\"I have to say, this is an extremely difficult task, and I've had to get used to it for a while. I've got to go through a lot of different things, and it's been hard to get used to. But I'm really happy with the way it's turned out. It's been a lot of fun, and I hope that it's a lot of fun for everyone. It's a huge step up from when I first started working on the script,",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 0.8012392520904541,
+      "tokens_per_second": 124.80666634728316
+    }
+  ]
+}

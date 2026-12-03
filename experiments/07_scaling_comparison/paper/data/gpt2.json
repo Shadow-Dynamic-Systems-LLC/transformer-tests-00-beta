@@ -1,0 +1,24 @@
+{
+  "gpt2": {
+    "model": "gpt2",
+    "description": "GPT-2 Small: Classic transformer, combined QKV, LayerNorm, GELU",
+    "n_layers": 12,
+    "n_projections": 72,
+    "total_channels": 110592,
+    "ab_ratio_global_mean": 0.3842746808984851,
+    "ab_ratio_global_std": 0.16049459134240057,
+    "pct_ab_gt_1": 0.5588107638888888,
+    "split_avg_best_mse": 6.679232204169552e-05,
+    "split_avg_cov": 0.8043135477268385,
+    "split_optimal_alpha_mean": 0.9694444444444444,
+    "split_optimal_alpha_std": 0.06376800157360552,
+    "unified_avg_best_mse": 6.679232206214995e-05,
+    "unified_avg_cov": 0.804313597227753,
+    "unified_optimal_alpha_mean": 0.030555555555555558,
+    "unified_optimal_alpha_std": 0.06376800157360554,
+    "split_wins": 65,
+    "unified_wins": 7,
+    "avg_quality_ratio": 1.0000000003799583,
+    "avg_robustness_ratio": 0.9999999499907974
+  }
+}

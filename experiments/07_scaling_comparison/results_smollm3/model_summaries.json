@@ -1,0 +1,24 @@
+{
+  "smollm3": {
+    "model": "smollm3",
+    "description": "SmolLM3-3B: Modern LLaMA, selective RoPE, GQA (4:1)",
+    "n_layers": 36,
+    "n_projections": 252,
+    "total_channels": 1483776,
+    "ab_ratio_global_mean": 1.4860528186221427,
+    "ab_ratio_global_std": 0.39372242260277046,
+    "pct_ab_gt_1": 87.34964037698413,
+    "split_avg_best_mse": 8.066367039247829e-07,
+    "split_avg_cov": 0.7457573580670127,
+    "split_optimal_alpha_mean": 0.9123015873015874,
+    "split_optimal_alpha_std": 0.1048783323697277,
+    "unified_avg_best_mse": 8.066366352272469e-07,
+    "unified_avg_cov": 0.7457098663548283,
+    "unified_optimal_alpha_mean": 0.0876984126984127,
+    "unified_optimal_alpha_std": 0.10487833236972773,
+    "split_wins": 146,
+    "unified_wins": 106,
+    "avg_quality_ratio": 1.0000046372495388,
+    "avg_robustness_ratio": 1.0000706286161296
+  }
+}

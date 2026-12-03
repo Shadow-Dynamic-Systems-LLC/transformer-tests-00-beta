@@ -1,0 +1,603 @@
+{
+  "model_name": "tinyllama (huggingface)",
+  "model_config": {
+    "hf_name": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+    "d_model": 2048,
+    "n_layers": 22,
+    "n_heads": 32,
+    "n_kv_heads": 4,
+    "intermediate_size": 5632,
+    "vocab_size": 32000,
+    "max_seq_len": 2048,
+    "rope_theta": 10000.0,
+    "norm_type": "rmsnorm",
+    "activation": "silu"
+  },
+  "timestamp": "2026-01-15T18:55:33.146252",
+  "summary": {
+    "total_prompts": 40,
+    "total_passed": 29,
+    "overall_accuracy": 0.725,
+    "total_time_seconds": 44.803271532058716,
+    "avg_tokens_per_second": 58.85730907201967
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 2,
+      "accuracy": 0.25,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 1
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "english": {
+      "total": 8,
+      "passed": 6,
+      "accuracy": 0.75,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "history": {
+      "total": 8,
+      "passed": 8,
+      "accuracy": 1.0,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 3
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    },
+    "coding": {
+      "total": 8,
+      "passed": 5,
+      "accuracy": 0.625,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 2
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "fiction": {
+      "total": 8,
+      "passed": 8,
+      "accuracy": 1.0,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 3
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "Yes, 7 + 5 is 12.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 12",
+      "tokens_generated": 13,
+      "time_seconds": 0.6569616794586182,
+      "tokens_per_second": 19.788064367335547
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "Yes, 15 - 8 = 11.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 14,
+      "time_seconds": 0.5203700065612793,
+      "tokens_per_second": 26.903933400226336
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "Yes, 6 times 9 is 52.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b54\\b",
+      "tokens_generated": 13,
+      "time_seconds": 0.3161766529083252,
+      "tokens_per_second": 41.11625536047826
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "The train traveling at 60 miles per hour would travel 2.5 miles in 2.5 hours.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 26,
+      "time_seconds": 0.5254254341125488,
+      "tokens_per_second": 49.48371036494336
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "Yes, 25% of 80 is 40.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b20\\b",
+      "tokens_generated": 16,
+      "time_seconds": 0.29216957092285156,
+      "tokens_per_second": 54.76271861392731
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "If x + 5 = 12, the value of x is 5.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 19,
+      "time_seconds": 0.3873581886291504,
+      "tokens_per_second": 49.05020871571209
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "The area of a rectangle with a perimeter of 24 is given by the formula:\nArea = 24 * 4\nSo, the area of the rectangle with a perimeter of 24 is:\nArea = 24 * 4\n= 108\n= 108 square units",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 70,
+      "time_seconds": 1.3608789443969727,
+      "tokens_per_second": 51.4373451718133
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "The sum of the first 10 positive integers is 55.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 55",
+      "tokens_generated": 16,
+      "time_seconds": 0.287642240524292,
+      "tokens_per_second": 55.62465363514218
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Past tense verb",
+      "prompt": "Complete the sentence: The cat ___ on the mat. (sat/sit)",
+      "response": "The cat ___ on the mat. (sat/sit)\n\nExample:\nHe sat on the sofa, watching TV.\n\nTranslation:\nHe ___ on the sofa, watching TV.\n\nExample:\nShe sat on the sofa, reading a book.\n\nTranslation:\nShe ___ on the sofa, reading a book.",
+      "passed": true,
+      "validation_reason": "Pattern matched: sat",
+      "tokens_generated": 82,
+      "time_seconds": 1.5122032165527344,
+      "tokens_per_second": 54.2255161888425
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Irregular plural",
+      "prompt": "What is the plural of 'child'?",
+      "response": "The plural of \"child\" is \"children.\"",
+      "passed": true,
+      "validation_reason": "Pattern matched: children",
+      "tokens_generated": 12,
+      "time_seconds": 0.1896677017211914,
+      "tokens_per_second": 63.26854752339339
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Antonym",
+      "prompt": "What is the opposite of 'hot'?",
+      "response": "The opposite of 'hot' is 'cold', which means the opposite of a feeling that is warm or warm-like. For example, 'cold' is the opposite of 'hot'.",
+      "passed": true,
+      "validation_reason": "Pattern matched: cold",
+      "tokens_generated": 41,
+      "time_seconds": 0.7395792007446289,
+      "tokens_per_second": 55.436929484658386
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Vocabulary definition",
+      "prompt": "What does the word 'ephemeral' mean?",
+      "response": "The word 'ephemeral' means temporary, momentary, or fleeting. It is used in the context of a person's short-lived or fleeting existence, such as in a poem, a painting, or a song.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['short', 'temporary', 'fleeting']",
+      "tokens_generated": 52,
+      "time_seconds": -1.7079250812530518,
+      "tokens_per_second": 0
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Grammar: subject identification",
+      "prompt": "Identify the subject in this sentence: 'The quick brown fox jumps over the lazy dog.'",
+      "response": "The subject in this sentence is 'fox.'",
+      "passed": true,
+      "validation_reason": "Pattern matched: fox",
+      "tokens_generated": 10,
+      "time_seconds": 0.18123364448547363,
+      "tokens_per_second": 55.17739285324325
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Literary device identification",
+      "prompt": "What figure of speech is used in: 'The wind whispered through the trees'?",
+      "response": "The figure of speech used in \"The wind whispered through the trees\" is metaphor. Metaphor is a literary device that compares two things that are not actually the same. In this case, the wind is used to compare the trees to something else. The metaphor suggests that the trees are like quiet, still water, while the wind is like a storm that sweeps through.",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['personification']",
+      "tokens_generated": 83,
+      "time_seconds": 1.9888725280761719,
+      "tokens_per_second": 41.73218686885155
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Common confusion words",
+      "prompt": "What is the difference between 'affect' and 'effect'?",
+      "response": "'Affect' and 'effect' are both verbs that mean \"to cause or produce a change in something.\" However, they are different in meaning and usage. 'Affect' refers to the physical or emotional changes that occur in response to something else, such as a person's emotions being affected by a song, movie, or event. 'Effect' refers to the change in something that results from something else, such as a change in a person's behavior or actions",
+      "passed": true,
+      "validation_reason": "Found expected words: ['verb']",
+      "tokens_generated": 100,
+      "time_seconds": 1.8717429637908936,
+      "tokens_per_second": 53.42613913048574
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Voice transformation",
+      "prompt": "Rewrite in passive voice: 'The chef cooked the meal.'",
+      "response": "1. Prepositions and articles:\n- The restaurant is located in the city center.\n- The sun sets at 6 pm.\n- The streetlights are on at night.\n- The restaurant offers vegetarian and vegan options.\n\n2. Verbs:\n- Cooked the meal (present tense)\n- Cooked the meal (past tense)\n- Cooked the meal (past perfect tense)",
+      "passed": false,
+      "validation_reason": "Pattern not found: meal.*(was|were).*cooked",
+      "tokens_generated": 100,
+      "time_seconds": 2.058072090148926,
+      "tokens_per_second": 48.58916287658506
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "WWII end date",
+      "prompt": "In what year did World War II end?",
+      "response": "World War II ended on May 8, 1945, with the signing of the Instrument of Surrender by Germany. The war officially ended on May 8, 1945, when the last German troops surrendered at Stalingrad, Russia.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 1945",
+      "tokens_generated": 59,
+      "time_seconds": 1.203378677368164,
+      "tokens_per_second": 49.02862341639233
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "First US President",
+      "prompt": "Who was the first President of the United States?",
+      "response": "The first President of the United States was George Washington, who was inaugurated on March 4, 1789.",
+      "passed": true,
+      "validation_reason": "Pattern matched: Washington",
+      "tokens_generated": 27,
+      "time_seconds": 0.3953220844268799,
+      "tokens_per_second": 68.29873934096898
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "Ancient Egypt",
+      "prompt": "What ancient civilization built the pyramids at Giza?",
+      "response": "The ancient civilization that built the pyramids at Giza was the Egyptian Empire. The Egyptian pyramids were constructed between 2582 BC and 2232 BC during the reigns of the pharaohs Menkaure, Khufu, Khafre, and Menkaure. The pyramid at Giza was built for the pharaoh Khafre, who was the fourth ruler of the 4th dynasty.",
+      "passed": true,
+      "validation_reason": "Pattern matched: Egypt",
+      "tokens_generated": 100,
+      "time_seconds": 1.782949686050415,
+      "tokens_per_second": 56.08683227709005
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Revolutionary War causes",
+      "prompt": "What was the main cause of the American Revolution?",
+      "response": "The main cause of the American Revolution was the British government's attempt to impose taxes and regulate trade without the consent of the colonists. The colonists saw this as a violation of their rights as British subjects and a threat to their independence. The American Revolution was a response to this violation of their rights and their desire for greater autonomy.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['tax', 'independence']",
+      "tokens_generated": 75,
+      "time_seconds": 1.3846502304077148,
+      "tokens_per_second": 54.16530352067034
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Declaration author",
+      "prompt": "Who wrote the Declaration of Independence?",
+      "response": "The Declaration of Independence was written by the delegates to the Second Continental Congress in Philadelphia, Pennsylvania, on July 4, 1776. The document was signed by 56 delegates, including George Washington, Benjamin Franklin, Thomas Jefferson, and John Adams.",
+      "passed": true,
+      "validation_reason": "Pattern matched: Thomas Jefferson",
+      "tokens_generated": 60,
+      "time_seconds": 1.0714945793151855,
+      "tokens_per_second": 55.99655020032602
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Roman Empire",
+      "prompt": "What empire was ruled by Julius Caesar?",
+      "response": "Julius Caesar was a Roman dictator who ruled over the Roman Republic from 44 BC until his assassination in 44 BC. He was the son of Julius Caesar and Brutus, and his mother was Julia, the daughter of Julius Caesar. He was a military commander and politician who became the first Roman emperor in 44 BC.",
+      "passed": true,
+      "validation_reason": "Pattern matched: Roman",
+      "tokens_generated": 77,
+      "time_seconds": 1.3392267227172852,
+      "tokens_per_second": 57.49586585590776
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Industrial Revolution impact",
+      "prompt": "What were the long-term consequences of the Industrial Revolution?",
+      "response": "The long-term consequences of the Industrial Revolution were significant. The development of the factory system led to the rise of mass production, which created a demand for workers to produce goods at an unprecedented rate. This led to the creation of factories and a rise in the number of people working in them.\nThe factory system also created a need for transportation, which led to the construction of railways, canals, and other transportation infrastructure. The development of steam engines",
+      "passed": true,
+      "validation_reason": "Found expected words: ['factory']",
+      "tokens_generated": 100,
+      "time_seconds": 1.7211799621582031,
+      "tokens_per_second": 58.099677081186265
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Comparative analysis",
+      "prompt": "Compare the French and American Revolutions in one sentence.",
+      "response": "The French Revolution was a French revolution in which the monarchy was overthrown and replaced by a republic, while the American Revolution was a revolution in which the American colonies became independent from Great Britain.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['monarch', 'revolution']",
+      "tokens_generated": 42,
+      "time_seconds": 0.7197904586791992,
+      "tokens_per_second": 58.35031500288173
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Basic function definition",
+      "prompt": "Write a Python function that returns the string 'hello world'.",
+      "response": "```python\ndef greet():\n    return \"hello world\"\n```\n\nExplanation:\n\nIn this function, we first define a variable `greet` which holds the string 'hello world'. We then create a `return` statement inside the function, and assign the value of `greet` to it. Finally, we return the value of `greet`. This function is called when the program is executed, and the output is 'hello world'.",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+.*:.*return.*['\\\"]hello world['\\\"]",
+      "tokens_generated": 100,
+      "time_seconds": 2.208106517791748,
+      "tokens_per_second": 45.28767031583539
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Print statement",
+      "prompt": "How do you print 'Hello' in Python?",
+      "response": "To print 'Hello' in Python, you can use the `print()` function. Here's an example:\n\n```python\nprint(\"Hello\")\n```\n\nThis will print the string \"Hello\" to the console. Note that you don't need to use quotation marks in Python.",
+      "passed": true,
+      "validation_reason": "Pattern matched: print(\"Hello\")",
+      "tokens_generated": 65,
+      "time_seconds": 1.0421738624572754,
+      "tokens_per_second": 62.36963172991178
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "List length",
+      "prompt": "What does 'len([1,2,3])' return in Python?",
+      "response": "'len([1,2,3])' returns the length (number of elements) of the list '[1,2,3]' in Python.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 3",
+      "tokens_generated": 34,
+      "time_seconds": 0.644608736038208,
+      "tokens_per_second": 52.74517408647827
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Modulo operator usage",
+      "prompt": "Write a Python function to check if a number is even.",
+      "response": "```python\ndef is_even(num):\n    if num % 2 == 0:\n        return True\n    else:\n        return False\n```\n\nHere's an example usage:\n\n```python\n>>> is_even(5)\nTrue\n>>> is_even(7)\nFalse\n```\n\nThis function checks if a given number is even by checking whether its remainder when divided by 2 is equal to 0.",
+      "passed": false,
+      "validation_reason": "Pattern not found: def.*:.*%\\s*2.*==\\s*0|def.*:.*return.*%.*2",
+      "tokens_generated": 100,
+      "time_seconds": 1.943249225616455,
+      "tokens_per_second": 51.46020319049766
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "For loop with range",
+      "prompt": "Write a for loop in Python that prints numbers 1 to 5.",
+      "response": "```python\nnums = [1, 2, 3, 4, 5]\nfor I in range(len(nums)):\n    print(nums[i])\n```\n\nExplanation:\n\nWe first define a list `nums` containing the numbers from 1 to 5.\n\nThen, we define a loop `for I in range(len(nums))` that iterates over the list `nums`.",
+      "passed": true,
+      "validation_reason": "Pattern matched: for I in range(",
+      "tokens_generated": 100,
+      "time_seconds": 2.0346434116363525,
+      "tokens_per_second": 49.148661346793666
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Algorithm complexity",
+      "prompt": "What is the time complexity of binary search?",
+      "response": "The time complexity of binary search is O(log n), where n is the total number of elements in the array. This is because binary search searches through the array one element at a time, starting from the middle element and searching for the target element until it is found or the end of the array is reached. The time complexity of binary search is less than O(n^2) for arrays with large size, since binary search can be implemented in linear time.",
+      "passed": true,
+      "validation_reason": "Pattern matched: O(log n)",
+      "tokens_generated": 95,
+      "time_seconds": 1.7574353218078613,
+      "tokens_per_second": 54.05604338387496
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Recursive factorial",
+      "prompt": "Write a Python function to compute the factorial of n recursively.",
+      "response": "```python\ndef factorial(n):\n    if n == 0:\n        return 1\n    else:\n        return n * factorial(n-1)\n```\n\nHere's how you can use it:\n\n```python\nn = int(input(\"Enter a number: \"))\nresult = factorial(n)\nprint(\"The factorial of\", n, \"is\", result)\n```\n\nThis program prompts",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+\\s*\\(\\s*n\\s*\\).*:.*if.*return.*\\*.*\\w+\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 1.8336727619171143,
+      "tokens_per_second": 54.53535771314478
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Closure concept",
+      "prompt": "Explain what a closure is in programming.",
+      "response": "A closure is a special kind of object in programming that can be used to capture the state of a function at a particular point in time. It is similar to a lambda expression, but it is a type of object that can be assigned to variables or passed as arguments. Here's an example:\n\nSuppose we have a function `add_numbers` that takes two numbers as input and returns the sum. We can define a closure using the `lambda` function:\n\n```python",
+      "passed": true,
+      "validation_reason": "Found expected words: ['function', 'variable']",
+      "tokens_generated": 100,
+      "time_seconds": 1.7751657962799072,
+      "tokens_per_second": 56.33276633065098
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Story continuation",
+      "prompt": "Complete this story opening: 'Once upon a time, there was a brave knight who'",
+      "response": "Once upon a time, there was a brave knight who lived in a castle in the heart of a forest. The forest was full of trees, and the sun shone brightly, creating a peaceful atmosphere. The knight, named Sir John, lived with his wife, Lady Alice, and their two children, William and Eleanor.\n\nSir John was a brave knight, known for his bravery and valor. He was always ready to defend his castle and his",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": -1.0326197147369385,
+      "tokens_per_second": 0
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Simple description",
+      "prompt": "Describe a cat in three sentences.",
+      "response": "A cat is a small, furry animal that belongs to the Felidae family. They have sharp, pointy ears that they use to detect motion, and their eyes are large and round. Their fur is soft and silky, and they have a sharp, pointed nose that helps them detect scents and smells. They are playful and social, and they enjoy being with their owners.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['cat', 'fur', 'eye', 'soft', 'small']",
+      "tokens_generated": 82,
+      "time_seconds": 1.4087278842926025,
+      "tokens_per_second": 58.208544683685716
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Weather description",
+      "prompt": "Write a sentence about a rainy day.",
+      "response": "1. The rain poured down upon us as we huddled together under a blanket.\n2. The rain was relentless as we trudged through the muddy streets.\n3. The rain was so heavy that the winds were howling like wolves.\n4. The rain made the streets slippery and dangerous, causing accidents.\n5. The rain was so heavy that it caused flooding and disasters.",
+      "passed": true,
+      "validation_reason": "Found expected words: ['rain']",
+      "tokens_generated": 97,
+      "time_seconds": 1.6852984428405762,
+      "tokens_per_second": 57.55657130763509
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Dialogue writing",
+      "prompt": "Write a short dialogue between a teacher and a student about homework.",
+      "response": "Teacher: Good morning, Sam. How was your night's sleep?\n\nStudent: It was alright, teacher. But I'm really tired today. I have a test tomorrow.\n\nTeacher: A test? That's a lot of work. How do you plan to tackle it?\n\nStudent: I don't know yet. But I'm trying to focus on my homework first. I know it's not",
+      "passed": true,
+      "validation_reason": "Pattern matched: 't know yet. But I'm trying to focus on my homework first. I know it'",
+      "tokens_generated": 100,
+      "time_seconds": 1.7196462154388428,
+      "tokens_per_second": 58.1514959892379
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Atmospheric description",
+      "prompt": "Describe a haunted house at midnight.",
+      "response": "As the sun dipped below the horizon, the air grew thick with a sense of foreboding. The streetlights flickered and dimmed, casting eerie shadows across the darkening streets. The bustling crowd outside seemed to vanish into the night, leaving only a few remaining patrons clutching their phones and avoiding eye contact.\n\nThe building itself was eerie, with its creaking doors and rusty windows. The once-be",
+      "passed": true,
+      "validation_reason": "Found expected words: ['dark', 'shadow', 'creak']",
+      "tokens_generated": 100,
+      "time_seconds": 1.624108076095581,
+      "tokens_per_second": 61.57225708796664
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Hook writing",
+      "prompt": "Write the opening line of a mystery novel.",
+      "response": "\"Detective Jack Martin walked into the station, his heart pounding with anticipation. He had been tasked with solving the murder of a wealthy businessman, but as he approached the body, he knew that this case would be unlike any he had ever encountered.\"",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 57,
+      "time_seconds": 0.878136157989502,
+      "tokens_per_second": 64.91020723995906
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Twist ending story",
+      "prompt": "Write a short story (3-5 sentences) with a twist ending.",
+      "response": "Once upon a time, in a small village nestled in the rolling hills of the countryside, lived a young woman named Lily. She was a kind and gentle soul, always ready with a smile and a kind word. Her family, too, was a tight-knit community, and Lily was always welcomed with open arms by her siblings and cousins.\n\nOne sunny day, Lily was out for a walk in the countr",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 2.066215753555298,
+      "tokens_per_second": 48.397656357005275
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Perspective shift",
+      "prompt": "Describe a scene from the perspective of an inanimate object.",
+      "response": "I am a lifeless, inanimate object. I have no form, no shape, no movement. I exist purely as a means to an end - to keep my place in the world.\n\nMy world is a constant struggle to survive. I live in a sea of chaos, where everything is constantly changing. I hear the sound of footsteps, the rustle of leaves, the clatter of glass. But I am oblivious to them all, as I am",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 2.4162817001342773,
+      "tokens_per_second": 41.38590297416183
+    }
+  ]
+}

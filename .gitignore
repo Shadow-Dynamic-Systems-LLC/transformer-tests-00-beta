@@ -1,0 +1,36 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test outputs
+*.log
+.pytest_cache/
+
+# Experiment results (large CSVs)
+experiments/**/tinyllama_per_channel_results.csv
+experiments/**/tinyllama_vector_alpha_results.csv
+
+# Large model files
+*.npy
+
+# Temporary files
+*.tmp

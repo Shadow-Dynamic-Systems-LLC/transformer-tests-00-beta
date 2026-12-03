@@ -1,0 +1,598 @@
+{
+  "model_name": "gpt2-medium (huggingface)",
+  "model_config": {
+    "hf_name": "gpt2-medium",
+    "d_model": 1024,
+    "n_layers": 24,
+    "n_heads": 16,
+    "vocab_size": 50257,
+    "max_seq_len": 1024
+  },
+  "timestamp": "2026-01-15T18:51:56.510409",
+  "summary": {
+    "total_prompts": 40,
+    "total_passed": 20,
+    "overall_accuracy": 0.5,
+    "total_time_seconds": 48.50133681297302,
+    "avg_tokens_per_second": 82.47195361695864
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 1,
+      "accuracy": 0.125,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 0
+        },
+        "medium": {
+          "total": 3,
+          "passed": 1
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    },
+    "english": {
+      "total": 8,
+      "passed": 3,
+      "accuracy": 0.375,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 1
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    },
+    "history": {
+      "total": 8,
+      "passed": 4,
+      "accuracy": 0.5,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 1
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "coding": {
+      "total": 8,
+      "passed": 4,
+      "accuracy": 0.5,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 1
+        },
+        "hard": {
+          "total": 2,
+          "passed": 1
+        }
+      }
+    },
+    "fiction": {
+      "total": 8,
+      "passed": 8,
+      "accuracy": 1.0,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 3
+        },
+        "hard": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "We can use 7 + 5 to create a number that is larger than the value of 7. If we add 3, we get 7, which is equal to 2. If we add 5, we get 7, which is equal to 1.\n\nThis is a really simple way to work with numbers. There are no special tricks to get it right.\n\nBut it is very useful if you need to work with numbers that are larger than 7. For example, if you want",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b12\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.9906461238861084,
+      "tokens_per_second": 50.234945729470766
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "15 - 8 is a simple concept that most people don't understand. It means that you can have 8 players at the same time. It's the same concept as if you had 8 players and then had a group of 8 players. You can have 8 players at a time. If you have 2 players, you can have 4 players.\n\nThere are 2 ways to play this game: You can play it with 8 players and you can play it with 8 players and 4 players.",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.6220016479492188,
+      "tokens_per_second": 61.652218495853695
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "This is the answer to all the questions you have about the Bible. 6 times 9 means 6 times 9.\n\nBut how can 6 times 9 be true?\n\nIf you're a Christian, you can believe that God created the universe with 6 days. But why does God create the universe with 6 days?\n\nThe Bible says that 6 times 9 is not true.\n\nHere's the reason why. God created the universe with 6 days.\n\nAnd 6 times",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b54\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.3217401504516602,
+      "tokens_per_second": 75.65783634992731
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "The answer is 0.5 miles.\n\nIf the train has a maximum speed of 60 miles per hour, then it has traveled 0.5 miles in 2.5 hours.\n\nSo, in 2.5 hours, the train traveled 0.5 miles.\n\n2.7 Miles per Minute\n\nHow fast is a train traveling in 2.7 miles per minute?\n\nThe answer is 0.5 miles.\n\nIf the train has a maximum speed",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.3343760967254639,
+      "tokens_per_second": 74.94139039615465
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "It is a new record and the highest ever.\n\nHow many of the 50 people who are now on the list are on the list?\n\nI believe that the total number of people on the list is now approximately 80.\n\nHow many of these people are still alive today?\n\nWe know that in the year 2000, approximately 1.5 million people were on the list.\n\nWhat are the people on the list today?\n\nWe know that approximately 20 people are",
+      "passed": true,
+      "validation_reason": "Pattern matched: 20",
+      "tokens_generated": 100,
+      "time_seconds": 1.4868957996368408,
+      "tokens_per_second": 67.25420841488959
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "Answer: x = x + 1, which is 12\n\nSo if you multiply 12 by 6, what is x?\n\nAnswer: 6 x 5 = 12.\n\nIf you multiply x by 2, what is x?\n\nAnswer: 2 x 5 = 12\n\nSo if you multiply 2 by 1, what is x?\n\nAnswer: 1 x 2 = 12\n\nSo if you multiply 1 by 0, what is x?\n\nAnswer:",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 100,
+      "time_seconds": 0.35868287086486816,
+      "tokens_per_second": 278.79781311796864
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What is its area? A rectangle has a perimeter of 24. What",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 100,
+      "time_seconds": -0.41353392601013184,
+      "tokens_per_second": 0
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "2^10 = 9\n\n2^9 = 4\n\n2^3 = 1\n\n2^1 = 0\n\n2^0 = 0\n\n2^-2 = -2\n\n2^-1 = -1\n\n2^-2 = -1\n\n2^-1 = -1\n\n2^-1 = -1\n\n2^-1 = -1\n\n2^-1 = -1",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b55\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.3234117031097412,
+      "tokens_per_second": 75.56227571890204
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Past tense verb",
+      "prompt": "Complete the sentence: The cat ___ on the mat. (sat/sit)",
+      "response": "The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit)\n\nThe cat ___ on the mat. (sat/sit) The cat ___ on the mat. (sat/sit)",
+      "passed": true,
+      "validation_reason": "Pattern matched: sat",
+      "tokens_generated": 100,
+      "time_seconds": 1.161712884902954,
+      "tokens_per_second": 86.07978899050748
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Irregular plural",
+      "prompt": "What is the plural of 'child'?",
+      "response": "'Child' is not an adjective, it is a noun. Children are people.\"\n\n\"You are a child, you're a child, you're a child!\" she exclaimed, laughing, and looking around for her parents.\n\n\"So what is the plural of 'child'?\" I asked.\n\n\"A child is an object that's in a place.\"\n\n\"I'm a child, what is the plural of 'child'?\"\n\n\"A child is",
+      "passed": true,
+      "validation_reason": "Pattern matched: Children",
+      "tokens_generated": 100,
+      "time_seconds": 1.2793896198272705,
+      "tokens_per_second": 78.16227242292378
+    },
+    {
+      "domain": "english",
+      "difficulty": "easy",
+      "description": "Antonym",
+      "prompt": "What is the opposite of 'hot'?",
+      "response": "A hot day is a day when you are sweating, sweating, sweating. And it's a day you are going to be sweating.\n\nA hot day is a day when you are thinking, 'What the hell am I doing?!', because you're sweating and you're sweating.\n\nA hot day is a day when you are feeling, 'I don't know what the hell am I doing?!'.\n\nA hot day is a day when you are wondering, '",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\bcold\\b",
+      "tokens_generated": 100,
+      "time_seconds": 1.171924114227295,
+      "tokens_per_second": 85.3297570943275
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Vocabulary definition",
+      "prompt": "What does the word 'ephemeral' mean?",
+      "response": "It is a term used to describe a piece of paper which has been written on and not looked at by anyone for a long time. The ephemeral paper is said to be 'paper that has never been written'. The word 'ephemeral' was first used by the French philosopher Ren\u00e9 Descartes, who was the first person to propose the idea of a 'paper that has never been written'.\n\nIs the word 'ephemeral' used to describe the paper",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['short', 'brief', 'temporary', 'lasting', 'fleeting']",
+      "tokens_generated": 100,
+      "time_seconds": 1.3550710678100586,
+      "tokens_per_second": 73.79686746733573
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Grammar: subject identification",
+      "prompt": "Identify the subject in this sentence: 'The quick brown fox jumps over the lazy dog.'",
+      "response": "There are a few ways to get around this problem. You can use the word 'quick' in the phrase 'the quick brown fox jumps over the lazy dog,' and then say 'the fast brown fox jumps over the slow dog,' or you can say 'the fast brown fox jumps over the slow dog.' You can also use the word 'quick' in the phrase 'the quick brown fox jumps over the lazy dog,' and then say 'the fast brown fox jumps over the slow dog",
+      "passed": true,
+      "validation_reason": "Pattern matched: fox",
+      "tokens_generated": 100,
+      "time_seconds": 1.3581218719482422,
+      "tokens_per_second": 73.63109457662205
+    },
+    {
+      "domain": "english",
+      "difficulty": "medium",
+      "description": "Literary device identification",
+      "prompt": "What figure of speech is used in: 'The wind whispered through the trees'?",
+      "response": "'The wind whispered through the trees'?' The speaker is said to have used the word 'the wind' twice in the sentence. In the second instance, the speaker is supposed to have said, 'I heard the wind whisper through the trees'. But the second time he used 'the wind'. In both instances the speaker is said to have said, 'I heard the wind whisper through the trees'. What is the use of 'the wind whispered through the trees'? The word 'the wind'",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['personification']",
+      "tokens_generated": 100,
+      "time_seconds": 1.2269887924194336,
+      "tokens_per_second": 81.50033693691313
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Common confusion words",
+      "prompt": "What is the difference between 'affect' and 'effect'?",
+      "response": "Affect: The change in something's appearance or feel.\n\nEffect: The change in something's effect.\n\nExamples: \"She looked great today.\" \"She has a beautiful smile.\" \"She has a great smile.\"\n\nWhat is 'affect' and 'effect'?\n\nAffect: The change in something's appearance or feel. Effect: The change in something's effect.\n\nExamples: \"She looked great today.\" \"She has a beautiful smile",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['verb', 'noun']",
+      "tokens_generated": 100,
+      "time_seconds": 1.3251323699951172,
+      "tokens_per_second": 75.46415910160619
+    },
+    {
+      "domain": "english",
+      "difficulty": "hard",
+      "description": "Voice transformation",
+      "prompt": "Rewrite in passive voice: 'The chef cooked the meal.'",
+      "response": "'The chef cooked the meal.' Passive voice: 'He was always ready to help you out.\n\n'He was always ready to help you out. Passive voice: 'He was always willing to help you out.'\n\n'He was always willing to help you out. Passive voice: 'He was always willing to help you out.'\n\n'He was always willing to help you out. Passive voice: 'He was always willing to help you out.'\n\n'",
+      "passed": false,
+      "validation_reason": "Pattern not found: meal.*(was|were).*cooked",
+      "tokens_generated": 100,
+      "time_seconds": 1.5932252407073975,
+      "tokens_per_second": 62.765764340765564
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "WWII end date",
+      "prompt": "In what year did World War II end?",
+      "response": "The answer is: it ended in the summer of 1945.\n\nBut you might be asking, \"Why didn't World War II end in 1946?\" The answer is, well, because the U.S. government wasn't doing much of anything at the time.\n\nThe U.S. government, however, did not want to be left behind in the war. In fact, it wanted to make a lot of money from the war. In 1946, the U.S",
+      "passed": true,
+      "validation_reason": "Pattern matched: 1945",
+      "tokens_generated": 100,
+      "time_seconds": 1.0509867668151855,
+      "tokens_per_second": 95.14867661277114
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "First US President",
+      "prompt": "Who was the first President of the United States?",
+      "response": "The first President of the United States who was elected by a plurality of the people was Grover Cleveland.\n\nAnd the second President of the United States was Andrew Jackson.\n\nAnd the third President of the United States was Rutherford B. Hayes.\n\nAnd the fourth President of the United States was Teddy Roosevelt.\n\nAnd the fifth President of the United States was Jimmy Carter.\n\nAnd the sixth President of the United States was Ronald Reagan.\n\nAnd the seventh President of",
+      "passed": false,
+      "validation_reason": "Pattern not found: Washington",
+      "tokens_generated": 100,
+      "time_seconds": 1.2882709503173828,
+      "tokens_per_second": 77.62342228966946
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "Ancient Egypt",
+      "prompt": "What ancient civilization built the pyramids at Giza?",
+      "response": "Ancient civilization built the pyramids at Giza?\n\nThe pyramids are a symbol of the ancient Egyptian god Ra, who was worshiped by the Egyptians. Ra is believed to have been one of the three sons of Ra, the other two being Osiris and Set. Ra was the first god to ascend to heaven and rule over the universe, and he was also known as the \"Father of the Gods.\" His son Horus, was worshiped as the god of war, the sun",
+      "passed": true,
+      "validation_reason": "Pattern matched: Egypt",
+      "tokens_generated": 100,
+      "time_seconds": 1.29176664352417,
+      "tokens_per_second": 77.41336293309305
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Revolutionary War causes",
+      "prompt": "What was the main cause of the American Revolution?",
+      "response": "I think that was a huge cause of the Revolution, but I think it was a great cause of the Civil War.\n\nYou wrote a book, You Don't Know Jack, about the great American Revolution. What do you think about Jack Kerouac?\n\nI love his books, but the thing I love most about Jack Kerouac is that he was always so forthright. He was so honest about everything.\n\nHe was also a brilliant writer. I'm",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['tax', 'representation', 'Britain', 'independence']",
+      "tokens_generated": 100,
+      "time_seconds": 1.255012035369873,
+      "tokens_per_second": 79.68051076938742
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Declaration author",
+      "prompt": "Who wrote the Declaration of Independence?",
+      "response": "Who wrote the Declaration of Independence?\n\nI think that the great majority of Americans have no idea who the first president of the United States was.\n\nIn my opinion, the Declaration of Independence was written by a group of people who were deeply religious and were deeply religious and thought the world was going to end.\n\nI think that they thought that the world was going to end, and that it was a great tragedy for the world that we were living in.\n\nI think that",
+      "passed": false,
+      "validation_reason": "Pattern not found: Jefferson|Thomas Jefferson",
+      "tokens_generated": 100,
+      "time_seconds": 1.1773762702941895,
+      "tokens_per_second": 84.93461480671182
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Roman Empire",
+      "prompt": "What empire was ruled by Julius Caesar?",
+      "response": "JULIUS CARILUS, (born June 5, 64 BCE to Augustus and Julia) was a Roman emperor from 61 to 63 BCE. He was the second Roman emperor to rule over a unified empire and was the first of the three Roman emperors to be called Augustus. His reign was marked by great military successes, and he was known as \"the Great\" or \"the Great Caesar\". He was known as \"the Great\" because of his victories over the Persians,",
+      "passed": true,
+      "validation_reason": "Pattern matched: Roman",
+      "tokens_generated": 100,
+      "time_seconds": 1.339346170425415,
+      "tokens_per_second": 74.6632963218442
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Industrial Revolution impact",
+      "prompt": "What were the long-term consequences of the Industrial Revolution?",
+      "response": "The industrial revolution was a huge leap forward in technological advancement, but also in human capability. It brought with it new opportunities and opportunities to improve our lives and our world. It is a time when we can build bridges, not walls, and we can do things that were unimaginable a generation ago.\n\nBut we've seen, over the last 100 years, the potential of our society for destruction and destruction of our society and our planet. And what we have seen is the collapse of the",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['urban', 'factory', 'class', 'technology']",
+      "tokens_generated": 100,
+      "time_seconds": 1.2828822135925293,
+      "tokens_per_second": 77.94947886911942
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Comparative analysis",
+      "prompt": "Compare the French and American Revolutions in one sentence.",
+      "response": "\"A revolution in the sense of a mass movement, which takes place, in the course of one or several years, without the intervention of a government, has never been known in human history.\"\n\n\"A revolution in the sense of a mass movement, which takes place, in the course of one or several years, without the intervention of a government, has never been known in human history.\"\n\n\"A revolution in the sense of a mass movement, which takes place, in",
+      "passed": true,
+      "validation_reason": "Found expected words: ['revolution']",
+      "tokens_generated": 100,
+      "time_seconds": 1.3167002201080322,
+      "tokens_per_second": 75.94743167263634
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Basic function definition",
+      "prompt": "Write a Python function that returns the string 'hello world'.",
+      "response": "You would do this as follows:\n\nimport random def hello_world(): return \"Hello World\"\n\nThis function returns the string 'hello world' as the first argument, and then you can pass it to the function call.\n\nThere is also a function that takes two arguments, one is a string and the other is a number. It returns the string 'hello world' if the first argument is a number, otherwise it returns the string 'hello world'.\n\ndef hello",
+      "passed": true,
+      "validation_reason": "Pattern matched: def hello_world(): return \"Hello World\"",
+      "tokens_generated": 100,
+      "time_seconds": 1.4722721576690674,
+      "tokens_per_second": 67.92222448757174
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "Print statement",
+      "prompt": "How do you print 'Hello' in Python?",
+      "response": "Well, you can print 'Hello' using the Print function:\n\n>>> print \"Hello World\"\n\nThe 'print' function can also print objects as well as lists.\n\n>>> print \"Hello World\"\n\nThe 'print' function is also useful for printing strings:\n\n>>> print \"Hello World\" 'Hello World'\n\nThis example shows how to print a string using the print function:\n\n>>> print \"Hello World\" 'Hello World'",
+      "passed": false,
+      "validation_reason": "Pattern not found: print\\s*\\(['\\\"]Hello['\\\"]\\)",
+      "tokens_generated": 100,
+      "time_seconds": 1.3212037086486816,
+      "tokens_per_second": 75.68855532677799
+    },
+    {
+      "domain": "coding",
+      "difficulty": "easy",
+      "description": "List length",
+      "prompt": "What does 'len([1,2,3])' return in Python?",
+      "response": "What is the result of 'len([1,2,3])' in Python?\n\nWhat is the result of 'len([1,2,3])' in Python?\n\nWhat is the result of 'len([1,2,3])' in Python?\n\nWhat is the result of 'len([1,2,3])' in Python?\n\nWhat is the result of 'len([1,2,3])' in Python?",
+      "passed": true,
+      "validation_reason": "Pattern matched: 3",
+      "tokens_generated": 100,
+      "time_seconds": 1.6978480815887451,
+      "tokens_per_second": 58.898084631003
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Modulo operator usage",
+      "prompt": "Write a Python function to check if a number is even.",
+      "response": "A good example is:\n\ndef even ( n ): return n % 2 == 0 return 1 def odd ( n ): return n % 2 == 1 return 0 def even_odd ( n ): return n % 2 == 0\n\nThis function is not a valid Python function, but it's still useful to know that it can be used.\n\nWhat is even?\n\nEven is a mathematical function that is defined as:\n\neven_odd = ( 1 , 1",
+      "passed": true,
+      "validation_reason": "Pattern matched: def even ( n ): return n % 2 == 0 return 1 def odd ( n ): return n % 2 == 1 return 0 def even_odd ( n ): return n % 2 == 0",
+      "tokens_generated": 100,
+      "time_seconds": 1.2406773567199707,
+      "tokens_per_second": 80.60113248489847
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "For loop with range",
+      "prompt": "Write a for loop in Python that prints numbers 1 to 5.",
+      "response": "A for loop in Python that prints numbers 1 to 5. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops in Python.\n\nFor loops in Python. For loops",
+      "passed": false,
+      "validation_reason": "Pattern not found: for\\s+\\w+\\s+in\\s+range\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": -1.2734365463256836,
+      "tokens_per_second": 0
+    },
+    {
+      "domain": "coding",
+      "difficulty": "medium",
+      "description": "Algorithm complexity",
+      "prompt": "What is the time complexity of binary search?",
+      "response": "Answer: The time complexity of binary search is the sum of the number of distinct steps required to solve a problem.\n\nFor example, the time complexity of the binary search problem is 2^32.\n\nIf you search for all words in a word list with length 10, then the time complexity of the binary search is 10^20.\n\nFor example, to search for all words with length 1, the time complexity is 10^10.\n\nThis is a very",
+      "passed": false,
+      "validation_reason": "Pattern not found: O\\s*\\(\\s*log\\s*n?\\s*\\)|logarithmic",
+      "tokens_generated": 100,
+      "time_seconds": 1.2240557670593262,
+      "tokens_per_second": 81.69562424450659
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Recursive factorial",
+      "prompt": "Write a Python function to compute the factorial of n recursively.",
+      "response": "print ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint ( factorial ( 10 ) * n )\n\nprint (",
+      "passed": false,
+      "validation_reason": "Pattern not found: def\\s+\\w+\\s*\\(\\s*n\\s*\\).*:.*if.*return.*\\*.*\\w+\\s*\\(",
+      "tokens_generated": 100,
+      "time_seconds": 1.3220546245574951,
+      "tokens_per_second": 75.63983979366283
+    },
+    {
+      "domain": "coding",
+      "difficulty": "hard",
+      "description": "Closure concept",
+      "prompt": "Explain what a closure is in programming.",
+      "response": "You can use the following example to explain closure syntax.\n\nLet's say you have a function like this.\n\nfunction get_name(name) { return name + \" is \" + get_string(name); }\n\nThis is a closure. You can use it as follows:\n\nget_name( \" C:\\Users\\me\\Documents\\My Documents \" ) # => \"C:\\Users\\me\\Documents\\My Documents is C:\\Users\\",
+      "passed": true,
+      "validation_reason": "Found expected words: ['function']",
+      "tokens_generated": 100,
+      "time_seconds": 1.2195587158203125,
+      "tokens_per_second": 81.99687206756334
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Story continuation",
+      "prompt": "Complete this story opening: 'Once upon a time, there was a brave knight who'",
+      "response": "This story opens with the knight's son, Arthur, who is captured by a group of sorcerers who have been hiding out for centuries. In a desperate effort to save him, the knights are forced to fight against the sorcerers and the undead.\n\nThe story begins with the son of the knight and his companions. They are led to a hidden cave and the knight is attacked by an evil spirit. As the knights fight, the spirit steals Arthur's sword, causing him to be",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 1.1933186054229736,
+      "tokens_per_second": 83.79991692541729
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Simple description",
+      "prompt": "Describe a cat in three sentences.",
+      "response": "There are many ways to describe a cat. Some cats are just fluffy and fluffy. Some are hard to describe. Some are more interesting than others. Some are just silly. Some are just plain funny. Some are just silly. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain funny. Some are just plain",
+      "passed": true,
+      "validation_reason": "Found expected words: ['cat']",
+      "tokens_generated": 100,
+      "time_seconds": 1.6792640686035156,
+      "tokens_per_second": 59.54989561776338
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "easy",
+      "description": "Weather description",
+      "prompt": "Write a sentence about a rainy day.",
+      "response": "If you're talking about a rainy day, it's a rainy day!\n\nIf you're talking about a rainy day, it's a rainy day!\n\nIf you're talking about a rainy day, it's a rainy day!\n\nIf you're talking about a rainy day, it's a rainy day!\n\nIf you're talking about a rainy day, it's a rainy day!\n\nIf you're talking about a rainy day, it's a rainy",
+      "passed": true,
+      "validation_reason": "Found expected words: ['rain']",
+      "tokens_generated": 100,
+      "time_seconds": 1.4671602249145508,
+      "tokens_per_second": 68.158881560345
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Dialogue writing",
+      "prompt": "Write a short dialogue between a teacher and a student about homework.",
+      "response": "(Don't worry about the math. You'll learn it in time.)\n\nFor the rest of the week, read a short story or poem to yourself and write a response to it.\n\nFor the rest of the week, read a short story or poem to yourself and write a response to it. Write a short story or poem to yourself and write a response to it.\n\nFor the rest of the week, read a short story or poem to yourself and write a response to",
+      "passed": true,
+      "validation_reason": "Pattern matched: 't worry about the math. You'",
+      "tokens_generated": 100,
+      "time_seconds": 1.4203486442565918,
+      "tokens_per_second": 70.40524902415058
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Atmospheric description",
+      "prompt": "Describe a haunted house at midnight.",
+      "response": "What is the name of a haunted house?\n\nThis is the answer.\n\nHow long have you been a ghost hunter?\n\nI've been a ghost hunter since I was a kid. I've been haunted by a ghost for a long time. I've been haunted by a ghost for 10 years.\n\nWhat is the most haunted house you have been to?\n\nI think I've been to two.\n\nWhat is the most haunted house you have been",
+      "passed": true,
+      "validation_reason": "Found expected words: ['ghost']",
+      "tokens_generated": 100,
+      "time_seconds": 1.337132215499878,
+      "tokens_per_second": 74.78691997755485
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "medium",
+      "description": "Hook writing",
+      "prompt": "Write the opening line of a mystery novel.",
+      "response": "I love the idea of writing a mystery novel. You're writing a story about a character who is stuck in the past, and it's about how they are trying to get past it. You're writing a story about a character who is trapped in a past, and it's about how they are trying to get past it.\n\n\nBut if you write a mystery novel, you're also writing a story about an old man who is stuck in the past. And he's trapped in",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 1.2621574401855469,
+      "tokens_per_second": 79.2294184672391
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Twist ending story",
+      "prompt": "Write a short story (3-5 sentences) with a twist ending.",
+      "response": "If you want to know more about this, I recommend this great post by Tim McBride.\n\nHow to write a short story\n\nHere are some tips for getting started:\n\nDo it in a way that works for you. If you're just starting out, don't worry about writing a short story. You might not have a ton of experience, but you should at least be able to write it in a way that works for you.\n\nIf you're just",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 1.356231689453125,
+      "tokens_per_second": 73.73371436286313
+    },
+    {
+      "domain": "fiction",
+      "difficulty": "hard",
+      "description": "Perspective shift",
+      "prompt": "Describe a scene from the perspective of an inanimate object.",
+      "response": "A scene from the perspective of an inanimate object. Write down all the information you know about the scene.\n\nWrite down all the information you know about the scene. Describe the scene in detail.\n\nDescribe the scene in detail. Identify the scene's characters.\n\nIdentify the scene's characters. Identify the scene's objects.\n\nIdentify the scene's objects. Identify the scene's props.\n\nIdentify the scene's props",
+      "passed": true,
+      "validation_reason": "Creative response generated",
+      "tokens_generated": 100,
+      "time_seconds": 1.0633623600006104,
+      "tokens_per_second": 94.041320025605
+    }
+  ]
+}

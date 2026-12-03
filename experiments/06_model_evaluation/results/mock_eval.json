@@ -1,0 +1,249 @@
+{
+  "model_name": "MockModel",
+  "model_config": {
+    "type": "mock",
+    "version": "1.0"
+  },
+  "timestamp": "2026-01-14T18:07:47.321449",
+  "summary": {
+    "total_prompts": 16,
+    "total_passed": 5,
+    "overall_accuracy": 0.3125,
+    "total_time_seconds": 4.273059529488652,
+    "avg_tokens_per_second": 66.69694115731295
+  },
+  "domain_scores": {
+    "math": {
+      "total": 8,
+      "passed": 3,
+      "accuracy": 0.375,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 3
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    },
+    "history": {
+      "total": 8,
+      "passed": 2,
+      "accuracy": 0.25,
+      "by_difficulty": {
+        "easy": {
+          "total": 3,
+          "passed": 2
+        },
+        "medium": {
+          "total": 3,
+          "passed": 0
+        },
+        "hard": {
+          "total": 2,
+          "passed": 0
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic addition",
+      "prompt": "What is 7 + 5?",
+      "response": "The answer is 12.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 12",
+      "tokens_generated": 4,
+      "time_seconds": 0.37755579054903066,
+      "tokens_per_second": 10.594460739652057
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic subtraction",
+      "prompt": "What is 15 - 8?",
+      "response": "15 minus 8 equals 7.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 7",
+      "tokens_generated": 5,
+      "time_seconds": 0.15133974039461784,
+      "tokens_per_second": 33.03824882322725
+    },
+    {
+      "domain": "math",
+      "difficulty": "easy",
+      "description": "Basic multiplication",
+      "prompt": "What is 6 times 9?",
+      "response": "6 times 9 is 54.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 54",
+      "tokens_generated": 5,
+      "time_seconds": 0.4099512717235464,
+      "tokens_per_second": 12.19657150709313
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Distance = speed x time",
+      "prompt": "If a train travels at 60 miles per hour, how far does it travel in 2.5 hours?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b150\\b",
+      "tokens_generated": 35,
+      "time_seconds": 0.21570378427213355,
+      "tokens_per_second": 162.25955477834236
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Percentage calculation",
+      "prompt": "What is 25% of 80?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b20\\b",
+      "tokens_generated": 19,
+      "time_seconds": 0.24207213688473705,
+      "tokens_per_second": 78.48900019851055
+    },
+    {
+      "domain": "math",
+      "difficulty": "medium",
+      "description": "Basic algebra",
+      "prompt": "If x + 5 = 12, what is x?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b7\\b",
+      "tokens_generated": 17,
+      "time_seconds": 0.2009908019615256,
+      "tokens_per_second": 84.58098497091525
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Multi-step geometry (length=8, area=32)",
+      "prompt": "A rectangle has a perimeter of 24 and a width of 4. What is its area?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b32\\b",
+      "tokens_generated": 21,
+      "time_seconds": 0.3857625371830553,
+      "tokens_per_second": 54.437634492316974
+    },
+    {
+      "domain": "math",
+      "difficulty": "hard",
+      "description": "Series sum: n(n+1)/2 = 55",
+      "prompt": "What is the sum of the first 10 positive integers?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: \\b55\\b",
+      "tokens_generated": 17,
+      "time_seconds": 0.2893682624530017,
+      "tokens_per_second": 58.748668067083166
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "WWII end date",
+      "prompt": "In what year did World War II end?",
+      "response": "World War II ended in 1945.",
+      "passed": true,
+      "validation_reason": "Pattern matched: 1945",
+      "tokens_generated": 6,
+      "time_seconds": 0.15851822679567143,
+      "tokens_per_second": 37.85053694635347
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "First US President",
+      "prompt": "Who was the first President of the United States?",
+      "response": "George Washington was the first President.",
+      "passed": true,
+      "validation_reason": "Pattern matched: Washington",
+      "tokens_generated": 6,
+      "time_seconds": 0.11518203366545593,
+      "tokens_per_second": 52.09145740061239
+    },
+    {
+      "domain": "history",
+      "difficulty": "easy",
+      "description": "Ancient Egypt",
+      "prompt": "What ancient civilization built the pyramids at Giza?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: Egypt|Egyptian",
+      "tokens_generated": 31,
+      "time_seconds": 0.37565788800717337,
+      "tokens_per_second": 82.52189289689038
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Revolutionary War causes",
+      "prompt": "What was the main cause of the American Revolution?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['tax', 'representation', 'Britain', 'independence']",
+      "tokens_generated": 29,
+      "time_seconds": 0.2798385800632264,
+      "tokens_per_second": 103.63117191863886
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Declaration author",
+      "prompt": "Who wrote the Declaration of Independence?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: Jefferson|Thomas Jefferson",
+      "tokens_generated": 21,
+      "time_seconds": 0.19357177421154326,
+      "tokens_per_second": 108.4868911572321
+    },
+    {
+      "domain": "history",
+      "difficulty": "medium",
+      "description": "Roman Empire",
+      "prompt": "What empire was ruled by Julius Caesar?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "Pattern not found: Roman|Rome",
+      "tokens_generated": 17,
+      "time_seconds": 0.22876486754458678,
+      "tokens_per_second": 74.31210999515326
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Industrial Revolution impact",
+      "prompt": "What were the long-term consequences of the Industrial Revolution?",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['urban', 'factory', 'class', 'technology']",
+      "tokens_generated": 31,
+      "time_seconds": 0.2092664070947987,
+      "tokens_per_second": 148.136532902564
+    },
+    {
+      "domain": "history",
+      "difficulty": "hard",
+      "description": "Comparative analysis",
+      "prompt": "Compare the French and American Revolutions in one sentence.",
+      "response": "I'm not sure about that. Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum Lorem ipsum ",
+      "passed": false,
+      "validation_reason": "None of expected words found: ['liberty', 'freedom', 'monarch', 'revolution']",
+      "tokens_generated": 21,
+      "time_seconds": 0.43951542668454724,
+      "tokens_per_second": 47.77989286613209
+    }
+  ]
+}

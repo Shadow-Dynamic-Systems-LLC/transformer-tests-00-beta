@@ -1,0 +1,29 @@
+   Compiling sds_quantization v0.1.0 (<repo>)
+warning: unused variable: `alpha_vec`
+   --> examples/real_network_alpha.rs:260:10
+    |
+260 |     let (alpha_vec, mse_vector) = optimize_vector_alpha(&x_gpt2, &w_gpt2_q);
+    |          ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_alpha_vec`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sds_quantization` (example "real_network_alpha") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.39s
+     Running `target/release/examples/real_network_alpha`
+=== REAL NETWORK TESTING: Vector Alpha on Transformer & CNN ===
+
+📊 TRANSFORMER ARCHITECTURES
+======================================================================
+
+1. GPT-2 Small - Attention Q Projection
+   Scalar α=0.5:  MSE = 0.867291
+   Vector α:      MSE = 0.000299
+   Improvement:   100.0%
+
+2. GPT-2 Small - FFN Up-Projection
+
+thread 'main' (953499) panicked at examples/real_network_alpha.rs:151:5:
+assertion `left == right` failed: scales must match w output channels
+  left: 768
+ right: 3072
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

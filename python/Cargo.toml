@@ -1,0 +1,15 @@
+[package]
+name = "sds_quantization_py"
+version = "0.1.0"
+edition = "2021"
+description = "Python bindings for SDS ternary quantization"
+
+[lib]
+name = "sds_quantization"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"] }
+numpy = "0.22"
+ndarray = "0.16"
+sds_quantization = { path = ".." }

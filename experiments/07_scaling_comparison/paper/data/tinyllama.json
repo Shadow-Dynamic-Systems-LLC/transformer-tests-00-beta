@@ -1,0 +1,24 @@
+{
+  "tinyllama": {
+    "model": "tinyllama",
+    "description": "TinyLlama-1.1B: LLaMA arch, GQA (8:1), RMSNorm, SiLU",
+    "n_layers": 22,
+    "n_projections": 154,
+    "total_channels": 551936,
+    "ab_ratio_global_mean": 1.4351380120800046,
+    "ab_ratio_global_std": 0.7489915325426646,
+    "pct_ab_gt_1": 80.11599170918367,
+    "split_avg_best_mse": 8.841701797771831e-07,
+    "split_avg_cov": 0.7796251673350055,
+    "split_optimal_alpha_mean": 0.9292207792207794,
+    "split_optimal_alpha_std": 0.07290389036643823,
+    "unified_avg_best_mse": 8.841711996354715e-07,
+    "unified_avg_cov": 0.7795415810134748,
+    "unified_optimal_alpha_mean": 0.07077922077922078,
+    "unified_optimal_alpha_std": 0.07290389036643824,
+    "split_wins": 97,
+    "unified_wins": 57,
+    "avg_quality_ratio": 1.0000078571643927,
+    "avg_robustness_ratio": 1.0001176635488174
+  }
+}

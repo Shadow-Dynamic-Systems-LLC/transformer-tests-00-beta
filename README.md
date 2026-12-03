@@ -1,0 +1,312 @@
+# SDS Quantization - Rust Implementation
+
+A complete Rust implementation of the Shadow Dynamic Systems (SDS) quantization specifications with comprehensive mathematical verification.
+
+## Overview
+
+This project implements the mathematical foundations of low-bit quantization for transformer models, specifically:
+- **SQ-Split scaling law** (SDS-QNT Section 6.1): `s^split_j(α) = A_j^α / B_j^(1-α)`
+- **SQ-Unified scaling law** (SDS-QNT Section 6.2): `s^unified_j(α) = (A_j / B_j)^α`
+- **Uniform symmetric k-bit quantization** (SDS-QNT Section 5.1)
+- Evaluation framework for comparing quantization methods
+
+## Mathematical Definitions
+
+### SQ-Split Scaling Law
+
+```text
+s^split_j(α) = A_j^α / B_j^(1-α)
+
+where:
+  A_j = max|X_{:,j}| (activation channel maximum)
+  B_j = max|W_{:,j}| (weight channel maximum)
+  α ∈ [0,1]
+```
+
+**Properties:**
+- Asymmetric with respect to A and B
+- Depends on absolute magnitudes
+- At α=0: s = 1/B
+- At α=1: s = A
+
+### SQ-Unified Scaling Law
+
+```text
+s^unified_j(α) = (A_j / B_j)^α
+
+where parameters are the same as SQ-Split
+```
+
+**Properties:**
+- Symmetric in log-space
+- Depends on ratio A/B
+- At α=0: s = 1
+- At α=1: s = A/B
+
+### Uniform Symmetric Quantization
+
+```text
+Q_max = 2^(k-1) - 1
+S(Z) = max|Z| / Q_max
+Z^(q) = clip(round(Z / S(Z)), -Q_max, Q_max)
+Ẑ = Z^(q) · S(Z)
+```
+
+## Project Structure
+
+```
+src/
+├── lib.rs              # Library exports
+├── main.rs             # Example program
+├── scaling.rs          # Scaling law implementations
+├── quantization.rs     # Quantization operators
+├── evaluation.rs       # Evaluation framework
+└── data_generation.rs  # Synthetic data generation
+
+tests/
+├── integration_tests.rs  # End-to-end pipeline tests
+└── property_tests.rs     # Property-based mathematical verification
+
+examples/
+├── compare.rs          # Deep comparison of scaling methods
+└── export_csv.rs       # Export baseline metrics
+
+experiments/
+├── 01_vector_alpha/    # Vector alpha hypothesis (75.5% improvement)
+├── 02_dimensionality/  # Scalar vs vector vs matrix vs tensor
+├── 03_real_gpt2/       # Real GPT-2 testing (97.1% improvement)
+└── 04_diagnostics/     # Fine-grained validation experiments
+
+docs/
+└── *.md                # Complete investigation documentation
+
+results/
+└── baseline/           # Baseline quantization metrics
+```
+
+## Features
+
+- **Complete mathematical implementation** with exact formulas from specifications
+- **44 unit tests** verifying individual functions
+- **14 integration tests** validating end-to-end pipelines
+- **17 property-based tests** using proptest for mathematical invariants
+- **Zero unsafe code**
+- **Comprehensive documentation** with mathematical definitions
+
+## Usage
+
+### Basic Example
+
+```rust
+use sds_quantization::{
+    scaling::{sq_split, sq_unified},
+    quantization::uniform_symmetric_quantize,
+    data_generation::{generate_channel_batch, GenerationMode},
+};
+use ndarray::Array1;
+
+// Generate test data
+let (x, w) = generate_channel_batch(16, 64, 64, GenerationMode::Gaussian, Some(42));
+
+// Compute per-channel maxima
+let a = Array1::from_vec(vec![2.0, 4.0, 8.0]);
+let b = Array1::from_vec(vec![1.0, 2.0, 4.0]);
+
+// Apply SQ-Split scaling
+let scales = sq_split(&a, &b, 0.5);
+
+// Quantize with 8 bits
+let result = uniform_symmetric_quantize(&x, 8, None, 1e-8);
+```
+
+### Running Tests
+
+```bash
+# Run all tests
+cargo test
+
+# Run unit tests only
+cargo test --lib
+
+# Run integration tests
+cargo test --test integration_tests
+
+# Run property tests
+cargo test --test property_tests
+
+# Run with output
+cargo test -- --nocapture
+```
+
+### Running the Example
+
+```bash
+cargo run --release
+```
+
+This compares SQ-Split and SQ-Unified scaling laws across different α values.
+
+## Test Coverage
+
+### Unit Tests (44 tests)
+- **Scaling laws** (14 tests)
+  - Mathematical definition verification
+  - Boundary conditions (α=0, α=1)
+  - Input validation
+  - Scaling invariance
+
+- **Quantization** (16 tests)
+  - Mathematical formula verification
+  - Reconstruction accuracy
+  - Clipping behavior
+  - Per-axis quantization
+  - Error bounds
+
+- **Data generation** (10 tests)
+  - Dimension correctness
+  - Statistical properties
+  - Reproducibility
+  - Mode variations
+
+- **Evaluation** (4 tests)
+  - Pipeline integration
+  - Variant comparison
+  - Bit-width effects
+
+### Integration Tests (14 tests)
+- Full pipeline execution
+- Scaling + quantization + dequantization
+- Product preservation
+- Multi-bit-width comparison
+- Reproducibility
+- Edge cases
+- SDS-QNT functional correctness (Section 12.1)
+
+### Property-Based Tests (17 tests)
+- Boundary value verification (α=0, α=1)
+- Scaling preserves XW product
+- Quantization bounds (Q_max)
+- Error bounds (scale/2)
+- Dequantization inversion
+- Scale formula (S(Z) = max|Z| / Q_max)
+- Symmetry properties
+- Monotonicity
+- Ratio invariance
+
+## Mathematical Verification
+
+All implementations are verified against their mathematical definitions:
+
+1. **SQ-Split**: Tested that `s = A^α / B^(1-α)` for all α ∈ [0,1]
+2. **SQ-Unified**: Tested that `s = (A/B)^α` for all α ∈ [0,1]
+3. **Quantization**: Verified `S(Z) = max|Z| / Q_max`
+4. **Reconstruction error**: Confirmed error ≤ scale/2
+5. **Product invariance**: Verified `(X/s)(W·s) = XW`
+
+## Performance
+
+Example output showing MSE comparison:
+
+```
+   Alpha    SQ-Split MSE  SQ-Unified MSE
+   0.000       38.391         0.863
+   0.500        0.834         0.834
+   1.000        0.020         0.837
+
+Best configurations:
+  SQ-Split:   α = 1.000, MSE = 0.020
+  SQ-Unified: α = 0.875, MSE = 0.826
+```
+
+## Dependencies
+
+- `ndarray` (0.16): N-dimensional array operations
+- `rand` (0.8): Random number generation
+- `rand_distr` (0.4): Statistical distributions
+- `approx` (0.5): Floating-point comparisons (dev)
+- `proptest` (1.4): Property-based testing (dev)
+
+## Comparison Tools
+
+### Deep Comparison Analysis
+
+```bash
+# Run comprehensive comparison
+cargo run --example compare --release
+
+# Export data to CSV for analysis
+cargo run --example export_csv --release
+```
+
+See `COMPARISON_GUIDE.md` for detailed analysis of SQ-Split vs SQ-Unified, including:
+- Quality vs robustness trade-offs
+- Alpha sensitivity analysis
+- Performance benchmarks
+- Distribution-specific behavior
+- Decision framework for choosing between methods
+
+**Key Finding**: SQ-Split achieves 20x better quality at optimal α, but SQ-Unified is 80x more robust to α choice.
+
+## Vector Alpha Hypothesis
+
+A major investigation into whether alpha should be a **per-output-channel vector** rather than a global scalar.
+
+### Key Results
+
+- **97.1% average improvement** on real GPT-2 weights (14,592 channels tested)
+- Vector alpha provides 57-97% improvement over scalar alpha
+- Discovered non-monotonic α vs A/B ratio pattern
+- Validated on production HuggingFace transformer models
+
+### Experiments
+
+See `experiments/` directory for complete investigation:
+
+1. **Vector Alpha Hypothesis** (01) - 75.5% improvement, discovered A/B ratio pattern
+2. **Dimensionality Analysis** (02) - Vector is optimal (57.3% improvement)
+3. **Real GPT-2 Testing** (03) - 97.1% improvement on production weights
+4. **Diagnostic Analysis** (04) - Fine-grained validation of results
+
+### Quick Start
+
+```bash
+# Run vector alpha experiment
+cargo run --example vector_alpha_hypothesis --release
+
+# Test on GPT-2 weights (requires Python)
+cd experiments/03_real_gpt2
+uv venv .venv && source .venv/bin/activate
+uv pip install transformers torch numpy pandas
+python download_gpt2_weights.py
+python test_gpt2_vector_alpha.py
+```
+
+See `experiments/README.md` and `docs/FINAL_ALPHA_REPORT.md` for complete details.
+
+## SDS Specification Compliance
+
+This implementation follows:
+- **SDS-QNT Section 5.1**: Uniform k-bit Quantizer
+- **SDS-QNT Section 6.1**: SQ-Split Scaling
+- **SDS-QNT Section 6.2**: SQ-Unified Scaling
+- **SDS-QNT Section 12.1**: Functional Correctness Criteria
+
+## References
+
+See the project documentation:
+- `SDS-QNT.md`: Quantization & Scaling Specification
+- `SDS-ATTN.md`: Attention Quantization Specification
+- `SDS-ARCH.md`: Transformer Architecture Map
+- `SDS-GUIDE.md`: Implementation Guide
+- `PSUEDOCODE.md`: Original Python reference implementation
+
+## License
+
+This is a clean-room implementation based on mathematical specifications.
+
+## Contributing
+
+Tests must pass before merging:
+```bash
+cargo test && cargo clippy && cargo fmt --check
+```

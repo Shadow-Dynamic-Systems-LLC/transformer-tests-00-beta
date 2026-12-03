@@ -1,0 +1,12 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0a55d297c657c8a745c561b93cfe6d79818a549a2529595a7a6900bfb196b2b6 # shrinks to a_val = 1.0, b_val = 30.228802, alpha1 = 0.0, alpha2 = 0.5
+cc 0f56aac8195dd1c771cf471f0cd615cb8bff77f5e55f77740dc48c6aaa6ba24b # shrinks to vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+cc 59e8ed8ced87898dce9cd191658cb38b9ecd6ef6be192337d037011582f9b848 # shrinks to vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], bits = 4
+cc 059a171fd0f4308939c594b2215954975ea83b206878440e608bad802b2fe0a4 # shrinks to vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+cc fdcb10781784a3775ab962bd19f85a64c471355bb7c4dc4de589c11a001c7d3c # shrinks to vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], bits = 4
+cc 2053f80c5885ce8694bd63cd57e2099da6f549d13e486e07920abcb1ee0e17db # shrinks to vals = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
