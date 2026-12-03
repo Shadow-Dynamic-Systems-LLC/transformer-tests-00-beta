@@ -1,6 +1,6 @@
 # Bonsai 27B weight-format study
 
-**Date:** 2026-09-08 (the reference Mac, arm64, 64 GB) · **Tool:** `examples/bonsai_weight_study.rs` + `summarize.py` · **Raw results:** `results/*.csv`, `results/SUMMARY.md`
+**Date:** 2026-09-08 (arm64, 64 GB) · **Tool:** `examples/bonsai_weight_study.rs` + `summarize.py` · **Raw results:** `results/*.csv`, `results/SUMMARY.md`
 
 **Update (2026-09-24):** PrismML shipped Bonsai 2 27B on 2026-09-17 (stronger base,
 ternary-only, blockwise Hadamard-rotated packing). See "Bonsai 2 27B (2026-09-17)" at
@@ -243,7 +243,7 @@ The model's throughput line in that session (≈20 tok/s, TTFT 0.5–2.1 s) is a
 datapoint for the runtime comparison below, but nothing in its answer should be treated
 as a description of PrismML's procedure.
 
-## Runtime reference points (this Mac, the reference Mac, 64 GB M-series)
+## Runtime reference points (this Mac, 64 GB M-series)
 
 | runtime | pack | decode tok/s | prompt tok/s | peak memory |
 |---|---|---|---|---|

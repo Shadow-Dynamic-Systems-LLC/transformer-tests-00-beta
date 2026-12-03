@@ -12,8 +12,7 @@ use std::time::Instant;
 
 fn main() {
     let dir = Path::new(
-        "experiments/\
-         bitnet-b1.58-2B-4T",
+        "experiments/bitnet-b1.58-2B-4T",
     );
 
     println!("Loading BitNet B1.58 2B model from {}...", dir.display());

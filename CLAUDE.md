@@ -195,7 +195,7 @@ Each experiment directory contains:
 - `docs/FINAL_ALPHA_REPORT.md`: Complete vector alpha investigation
 - `docs/ALPHA_HYPOTHESIS_SUMMARY.md`: Executive summary
 - `docs/VECTOR_ALPHA_HYPOTHESIS_RESULTS.md`: Detailed experimental results
-- `COMPARISON_GUIDE.md`: SQ-Split vs SQ-Unified trade-offs
+- `docs/COMPARISON_GUIDE.md`: SQ-Split vs SQ-Unified trade-offs
 
 ## Important Patterns
 

@@ -6,8 +6,7 @@ use sds_quantization::bitnet::BitNetModel;
 
 fn main() {
     let dir = Path::new(
-        "experiments/\
-         bitnet-b1.58-2B-4T",
+        "experiments/bitnet-b1.58-2B-4T",
     );
     println!("Loading model...");
     let model = BitNetModel::load(dir).unwrap();

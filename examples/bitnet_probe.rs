@@ -9,8 +9,7 @@ use sds_quantization::bitnet::{BitNetConfig, BitNetLoader};
 
 fn main() {
     let dir = Path::new(
-        "experiments/\
-         bitnet-b1.58-2B-4T",
+        "experiments/bitnet-b1.58-2B-4T",
     );
 
     println!("Opening BitNet model at: {}", dir.display());

@@ -1,6 +1,30 @@
-# SDS Quantization - Rust Implementation
+# SDS Quantization
 
-A complete Rust implementation of the Shadow Dynamic Systems (SDS) quantization specifications with comprehensive mathematical verification.
+Low-bit quantization research for transformer models, in Rust: the SDS
+(Shadow Dynamic Systems) scaling laws with mathematical verification, plus a
+from-scratch inference engine (CPU and Apple Metal) used to test ternary and
+2-bit models end to end.
+
+> **Status: research code.** Nothing here is a stable API. Several earlier
+> claims were withdrawn after review (see
+> [Vector Alpha Hypothesis](#vector-alpha-hypothesis)); the repository keeps
+> the record rather than rewriting it. Issues and corrections are welcome.
+
+## What is in here
+
+| Area | Where | State |
+|---|---|---|
+| SQ-Split / SQ-Unified scaling laws, uniform k-bit quantizer, evaluation harness | `src/scaling.rs`, `src/quantization.rs`, `src/evaluation.rs` | Implemented; unit, integration and property tests |
+| Gemma 4 text inference with KV cache | `src/gemma4.rs`, `examples/gemma4_generate.rs` | Runs on CPU; see `docs/GEMMA4_HANDOFF.md` |
+| Bonsai 1/2 ternary models (27B) in Rust, CPU int8 and Metal decode | `src/bonsai/`, `examples/bonsai_generate.rs` | Metal decode ~30 tok/s on an M-series Mac; see `docs/BONSAI_HANDOFF.md` |
+| BitNet b1.58 loader and probes | `src/bitnet.rs`, `examples/bitnet_*.rs` | Experimental |
+| Weight study of released ternary models | `experiments/08_bonsai_weight_study/` | Report with data |
+| Vector-alpha experiments (corrected) | `experiments/01*`-`04*`, `results/` | Original claims withdrawn; corrected record in `results/` |
+
+Model weights are **not** included; download them from their original sources
+and respect their licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Examples take a model directory as an argument. The BitNet examples default to
+`experiments/bitnet-b1.58-2B-4T`.
 
 ## Overview
 
@@ -72,9 +96,9 @@ examples/
 └── export_csv.rs       # Export baseline metrics
 
 experiments/
-├── 01_vector_alpha/    # Vector alpha hypothesis (75.5% improvement)
+├── 01_vector_alpha/    # Vector alpha hypothesis (original claim withdrawn)
 ├── 02_dimensionality/  # Scalar vs vector vs matrix vs tensor
-├── 03_real_gpt2/       # Real GPT-2 testing (97.1% improvement)
+├── 03_real_gpt2/       # Real GPT-2 testing (original claim withdrawn)
 └── 04_diagnostics/     # Fine-grained validation experiments
 
 docs/
@@ -87,9 +111,7 @@ results/
 ## Features
 
 - **Complete mathematical implementation** with exact formulas from specifications
-- **44 unit tests** verifying individual functions
-- **14 integration tests** validating end-to-end pipelines
-- **17 property-based tests** using proptest for mathematical invariants
+- **300+ unit tests**, integration tests and proptest property tests for mathematical invariants (`cargo test`; tests needing downloaded weights are ignored by default)
 - **Zero unsafe code**
 - **Comprehensive documentation** with mathematical definitions
 
@@ -274,7 +296,7 @@ cargo run --example compare --release
 cargo run --example export_csv --release
 ```
 
-See `COMPARISON_GUIDE.md` for detailed analysis of SQ-Split vs SQ-Unified, including:
+See `docs/COMPARISON_GUIDE.md` for detailed analysis of SQ-Split vs SQ-Unified, including:
 - Quality vs robustness trade-offs
 - Alpha sensitivity analysis
 - Performance benchmarks
@@ -295,21 +317,29 @@ See `COMPARISON_GUIDE.md` for detailed analysis of SQ-Split vs SQ-Unified, inclu
 
 A major investigation into whether alpha should be a **per-output-channel vector** rather than a global scalar.
 
-### Key Results
+### Key Results (corrected)
 
-- **97.1% average improvement** on real GPT-2 weights (14,592 channels tested)
-- Vector alpha provides 57-97% improvement over scalar alpha
-- Discovered non-monotonic α vs A/B ratio pattern
-- Validated on production HuggingFace transformer models
+The original 57-97% improvement and "alpha = 0 is optimal" claims are
+**withdrawn**: they came from contaminated objectives. After correction:
 
-### Experiments
+- The corrected output-weight experiment reduces analytically to per-channel
+  weight quantization (alpha = 1), i.e. it is a control, not a discovery.
+- On GPT-2 projections the corrected rerun shows 21-49% RMSE improvement of
+  vector over scalar alpha (mean 32.5%) under the shared-weight-grid objective;
+  see `results/alpha-rerun-20260711.md` for exactly what is and is not claimed.
+- The product-preserving contracted-channel pilot overfits at the full
+  768-channel width.
+
+### Experiments (original investigation, historical)
 
 See `experiments/` directory for complete investigation:
 
-1. **Vector Alpha Hypothesis** (01) - 75.5% improvement, discovered A/B ratio pattern
-2. **Dimensionality Analysis** (02) - Vector is optimal (57.3% improvement)
-3. **Real GPT-2 Testing** (03) - 97.1% improvement on production weights
-4. **Diagnostic Analysis** (04) - Fine-grained validation of results
+1. **Vector Alpha Hypothesis** (01)
+2. **Dimensionality Analysis** (02)
+3. **Real GPT-2 Testing** (03)
+4. **Diagnostic Analysis** (04)
+
+The headline numbers originally attached to these were withdrawn; see above.
 
 ### Quick Start
 
@@ -342,25 +372,25 @@ See the project documentation:
 - `SDS-ATTN.md`: Attention Quantization Specification
 - `SDS-ARCH.md`: Transformer Architecture Map
 - `SDS-GUIDE.md`: Implementation Guide
-- `PSUEDOCODE.md`: Original Python reference implementation
+- `PSEUDOCODE.md`: Original Python reference implementation
 
 ## License
 
-This is a clean-room implementation based on mathematical specifications.
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. Unless you explicitly state otherwise, any contribution
+intentionally submitted for inclusion in this work, as defined in the
+Apache-2.0 license, shall be dual licensed as above, without any additional
+terms or conditions. The implementation is clean-room, based on the
+mathematical specifications in the `SDS-*.md` documents.
 
 ## Contributing
 
-Tests must pass before merging:
-```bash
-cargo test && cargo clippy && cargo fmt --check
-```
-# Surface status (2026-07-14)
+See [CONTRIBUTING.md](CONTRIBUTING.md). Tests must pass before merging:
 
-Active Gemma 4 buildout and corrected-alpha experiment continuation are moving
-to `the reference Mac` (Apple ARM64, 64 GB unified memory). This copy on
-the research surface is retained as a source/checkpoint handoff and is not
-expected to be instrumented or run again in the near term. Reproducible Linux
-build products and virtual environments were removed before transfer. See
-[`docs/GEMMA4_HANDOFF.md`](docs/GEMMA4_HANDOFF.md) for checkpoint status,
-remaining implementation work, portability evidence, and the transfer
-manifest.
+```bash
+cargo test && cargo clippy
+```

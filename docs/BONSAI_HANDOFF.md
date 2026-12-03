@@ -1,6 +1,6 @@
 # Bonsai 27B in Rust — handoff
 
-Last verified: 2026-09-09 on the reference Mac (`the reference Mac`, Apple arm64, 64 GB).
+Last verified: 2026-09-09 on the reference Mac (Apple arm64, 64 GB unified memory).
 Branch: `bonsai-weight-study` (stacked on `gemma4-kv-cache-decode`; both unpushed).
 
 ## Metal M2: whole-token GPU decode (2026-09-24)

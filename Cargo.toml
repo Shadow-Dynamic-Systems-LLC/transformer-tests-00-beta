@@ -2,6 +2,9 @@
 name = "sds_quantization"
 version = "0.1.0"
 edition = "2021"
+description = "Low-bit (ternary/int8) quantization research for transformers: SQ-Split/SQ-Unified scaling laws and a from-scratch Rust inference engine"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
 
 [workspace]
 members = ["python"]

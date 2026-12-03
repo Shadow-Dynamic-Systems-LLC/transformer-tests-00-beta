@@ -8,8 +8,7 @@ use ndarray::Array2;
 
 fn main() {
     let dir = Path::new(
-        "experiments/\
-         bitnet-b1.58-2B-4T",
+        "experiments/bitnet-b1.58-2B-4T",
     );
     let cfg = BitNetConfig::from_file(&dir.join("config.json")).unwrap();
     let mut loader = BitNetLoader::open(dir, &cfg).unwrap();

@@ -4,9 +4,9 @@ Last verified: 2026-07-15
 
 ## Execution location
 
-Continuation is moving to `the reference Mac` (Apple ARM64 with 64 GB
+Continuation is moving to an Apple ARM64 machine (64 GB
 unified memory). The `/opt/sds/research` copy is a retained handoff and is not
-expected to be instrumented locally again in the near term. the reference Mac's memory
+expected to be instrumented locally again in the near term. The reference Mac's memory
 is sufficient for the measured 17.31 GiB FP32 text-weight load plus working
 headroom; performance limitations below still apply.
 
@@ -155,7 +155,7 @@ Transformers' `modeling_gemma4.py`:
 5. Multimodal vision/audio wiring remains out of scope for the text-first
    milestone and should not block text checkpoint validation.
 
-## the reference Mac status (2026-09-08)
+## Reference-Mac status (2026-09-08)
 
 - Full FP32 E2B load + forward works natively on the reference Mac (64 GB, arm64);
   no cross-compilation needed.

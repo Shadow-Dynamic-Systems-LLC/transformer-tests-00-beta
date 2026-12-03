@@ -179,7 +179,7 @@ Modify `run_projection_experiment()` to load actual model activations from a cal
 
 ## References
 
-- `COMPARISON_GUIDE.md`: Theoretical analysis of SQ-Split vs SQ-Unified
-- `COMPARISON_RESULTS.md`: Results on synthetic data
+- `docs/COMPARISON_GUIDE.md`: Theoretical analysis of SQ-Split vs SQ-Unified
+- `docs/COMPARISON_RESULTS.md`: Results on synthetic data
 - `docs/FINAL_ALPHA_REPORT.md`: Vector alpha hypothesis validation
 - `SDS-QNT.md`: Formal specification of scaling laws
