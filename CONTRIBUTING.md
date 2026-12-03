@@ -1,6 +1,6 @@
 # Contributing
 
-This is research code; contributions that sharpen, correct or reproduce results
+This is experimental research with no maintenance commitment (see the README's research contract), so responses may be slow and APIs will change. It is research code; contributions that sharpen, correct or reproduce results
 are as welcome as new features. Please open an issue first for anything large.
 
 ## Setup

@@ -1,4 +1,8 @@
-# SDS Quantization
+# TransformerTests 00β
+
+*(Rust crate: `sds_quantization`; repository: `transformer-tests-00-beta`)*
+
+**Classification: Experimental Research — No Maintenance Commitment.**
 
 Low-bit quantization research for transformer models, in Rust: the SDS
 (Shadow Dynamic Systems) scaling laws with mathematical verification, plus a
@@ -9,6 +13,22 @@ from-scratch inference engine (CPU and Apple Metal) used to test ternary and
 > claims were withdrawn after review (see
 > [Vector Alpha Hypothesis](#vector-alpha-hypothesis)); the repository keeps
 > the record rather than rewriting it. Issues and corrections are welcome.
+
+## Research contract
+
+- **TransformerTests**: experimental implementations and empirical
+  investigations of transformer architectures.
+- **00**: the first research series, not a software release version.
+- **beta**: implementation continuity, backward compatibility and a complete
+  development history are *not* guaranteed.
+
+The durable record is **Test -> Result -> Commit -> Repeat**: experimental
+checkpoints and their results, not the intervening engineering process. Earlier
+history was deliberately condensed (see the first commit). The one thing kept
+is reproducibility without developmental continuity: each recorded result
+should be attributable to a specific implementation, configuration and
+evaluation procedure. Where that is not true (for example
+`experiments/precorrection_apr2026/`), the result is labelled historical.
 
 ## What is in here
 
