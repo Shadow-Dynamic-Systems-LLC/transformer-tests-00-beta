@@ -132,7 +132,7 @@ results/
 
 - **Complete mathematical implementation** with exact formulas from specifications
 - **300+ unit tests**, integration tests and proptest property tests for mathematical invariants (`cargo test`; tests needing downloaded weights are ignored by default)
-- **Zero unsafe code**
+- `unsafe` is confined to the SIMD (x86 AVX2), Metal and Bonsai threadpool/GEMV kernels; the scaling-law and quantization core is safe Rust
 - **Comprehensive documentation** with mathematical definitions
 
 ## Usage
