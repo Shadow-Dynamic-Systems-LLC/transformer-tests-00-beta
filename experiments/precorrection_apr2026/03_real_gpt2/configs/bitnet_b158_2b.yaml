@@ -1,0 +1,65 @@
+# bitnet-b1.58-2B-4T config — live forward pass with real activations on
+# wikitext-2 + RedPajama-1T-Sample calibration corpora.
+#
+# Samples sparingly (32/corpus) with seq_len 512 so activation capture for
+# 30 decoder layers stays within 16 GB VRAM on an RTX 5060 Ti.
+#
+# Layer selection: probes early / middle / late decoder stages across the
+# four linear projections in each BitNet layer (q_proj, k_proj, v_proj,
+# o_proj, gate_proj, up_proj, down_proj). For cost control we sample a
+# representative subset rather than all 30 × 7 = 210 projections.
+
+name: bitnet-b1.58-2B-4T-live
+mode: live
+output_prefix: bitnet
+
+model_path: experiments/bitnet-b1.58-2B-4T
+dtype: bfloat16
+device: cuda
+# Footprint estimate: bitnet 2B at bf16 = ~4 GB weights, plus activations.
+# Needs ~6-8 GB free VRAM. If Windows-side graphics consumers are holding
+# the GPU, switch dtype: float32 + device: cpu (5-10× slower per forward,
+# vector-α sweep becomes intractable on CPU — keep this only as fallback).
+
+calibration_corpora: [wikitext2, c4]
+calibration_samples: 32   # per corpus
+calibration_seq_len: 512
+
+quant_bits: 8              # activation quantization bits
+batch_size: 128
+alpha_candidates: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+scaling_laws: [split, unified]
+
+layers:
+  # Layer 0 — first decoder block
+  - name: layer0_q_proj
+    description: "Layer 0 Attention Q projection"
+    module_path: model.layers.0.self_attn.q_proj
+  - name: layer0_up_proj
+    description: "Layer 0 FFN up_proj"
+    module_path: model.layers.0.mlp.up_proj
+  - name: layer0_down_proj
+    description: "Layer 0 FFN down_proj"
+    module_path: model.layers.0.mlp.down_proj
+
+  # Layer 15 — middle decoder block
+  - name: layer15_q_proj
+    description: "Layer 15 Attention Q projection"
+    module_path: model.layers.15.self_attn.q_proj
+  - name: layer15_up_proj
+    description: "Layer 15 FFN up_proj"
+    module_path: model.layers.15.mlp.up_proj
+  - name: layer15_down_proj
+    description: "Layer 15 FFN down_proj"
+    module_path: model.layers.15.mlp.down_proj
+
+  # Layer 29 — final decoder block
+  - name: layer29_q_proj
+    description: "Layer 29 (final) Attention Q projection"
+    module_path: model.layers.29.self_attn.q_proj
+  - name: layer29_up_proj
+    description: "Layer 29 (final) FFN up_proj"
+    module_path: model.layers.29.mlp.up_proj
+  - name: layer29_down_proj
+    description: "Layer 29 (final) FFN down_proj"
+    module_path: model.layers.29.mlp.down_proj

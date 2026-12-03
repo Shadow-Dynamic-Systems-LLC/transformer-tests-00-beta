@@ -1,0 +1,53 @@
+# GPT-2 Small live forward pass — non-ternary weights, real activations.
+#
+# Direct comparison to the prepared-mode legacy run: same model architecture,
+# same layer selection, same scaling-law sweep. Difference: activations now
+# come from a real calibration corpus (wikitext-2 + C4) instead of synthetic
+# Gaussian, and module loading uses HF transformers (not pre-dumped .npy).
+#
+# Purpose: confirm or contradict the original SQ-Split-vs-SQ-Unified
+# comparison on real activations from a non-ternary model. Resolves the
+# question left open by the bitnet null result (whether the law difference
+# is null because of ternary B or null in general).
+#
+# GPT-2 uses Conv1D (not nn.Linear) — handled in the live loader.
+
+name: gpt2-small-live
+mode: live
+output_prefix: gpt2_live
+
+model_path: gpt2  # HF hub name; small (124M) variant
+dtype: float32
+device: cuda
+
+calibration_corpora: [wikitext2, c4]
+calibration_samples: 32
+calibration_seq_len: 512
+
+quant_bits: 8
+batch_size: 128
+alpha_candidates: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+scaling_laws: [split, unified]
+
+# Mirror the prepared config's 6 layers — same layers, now via live capture.
+# GPT-2 module layout: model.transformer.h[i].attn.{c_attn,c_proj} and
+# model.transformer.h[i].mlp.{c_fc,c_proj}.
+layers:
+  - name: layer0_c_proj
+    description: "Layer 0 Attention Output (c_proj)"
+    module_path: transformer.h.0.attn.c_proj
+  - name: layer0_c_fc
+    description: "Layer 0 FFN Up-Projection (c_fc)"
+    module_path: transformer.h.0.mlp.c_fc
+  - name: layer5_c_attn
+    description: "Layer 5 Attention QKV (c_attn)"
+    module_path: transformer.h.5.attn.c_attn
+  - name: layer5_c_fc
+    description: "Layer 5 FFN Up-Projection (c_fc)"
+    module_path: transformer.h.5.mlp.c_fc
+  - name: layer11_c_attn
+    description: "Layer 11 (Final) Attention QKV (c_attn)"
+    module_path: transformer.h.11.attn.c_attn
+  - name: layer11_c_fc
+    description: "Layer 11 (Final) FFN Up-Projection (c_fc)"
+    module_path: transformer.h.11.mlp.c_fc

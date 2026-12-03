@@ -1,0 +1,14 @@
+metric,value
+best_alpha_split,1
+best_alpha_unified,0.5
+best_mse_split,0.015762448
+best_mse_unified,0.32980168
+alpha_sensitivity_split,5.6980867
+alpha_sensitivity_unified,0.0070999055
+split_wins,11
+unified_wins,10
+split_cov,1.6606312
+unified_cov,0.020883456
+split_mse_range,20.605139
+unified_mse_range,0.023370862
+avg_speedup_split_vs_unified,1.9644765
